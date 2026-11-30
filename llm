@@ -26,6 +26,8 @@ source "$LLM_ROOT/lib/download.sh"
 source "$LLM_ROOT/lib/engines/llama.sh"
 # shellcheck source=lib/engines/gufo.sh
 source "$LLM_ROOT/lib/engines/gufo.sh"
+# shellcheck source=lib/npu.sh
+source "$LLM_ROOT/lib/npu.sh"
 
 
 usage() {
@@ -40,6 +42,7 @@ ${YELLOW}Usage:${NC}
     llm build [--engine llama.cpp|gufo|all] [--backend auto|vulkan|rocm|both|metal]
               [--rebuild|--clean|--sdk-only] [--print-command]
     llm doctor
+    llm npu [--status] [--install] [--force]
     llm tune [GB]
     llm env [--engine ENGINE] [--backend BACKEND]
     llm metrics [--port N] [--raw]
@@ -541,6 +544,7 @@ cmd_doctor() {
     echo "  model count: $(llm_model_entries | wc -l)"
     echo "  drirc:       $([[ -f $HOME/.drirc ]] && grep -q radv_enable_unified_heap_on_apu "$HOME/.drirc" && echo 'unified heap enabled' || echo 'not configured')"
     echo "  profile:     $(cat /sys/firmware/acpi/platform_profile 2>/dev/null || echo 'not exposed')"
+    echo "  npu:         $(npu_summary)"
     echo ""
 }
 
@@ -624,6 +628,7 @@ case "$COMMAND" in
     build)      cmd_build "$@" ;;
     tune)       cmd_tune "$@" ;;
     metrics)    exec "$LLM_ROOT/scripts/metrics.sh" "$@" ;;
+    npu)        exec "$LLM_ROOT/scripts/npu.sh" "$@" ;;
     doctor)     cmd_doctor ;;
     env)        cmd_env "$@" ;;
     _exec)      cmd_exec "$@" ;;

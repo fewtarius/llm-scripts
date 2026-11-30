@@ -13,6 +13,8 @@ source "$SCRIPT_DIR/common.sh"
 source "$LLM_ROOT/lib/rust.sh"
 # shellcheck source=lib/env.sh
 source "$LLM_ROOT/lib/env.sh"
+# shellcheck source=lib/npu.sh
+source "$LLM_ROOT/lib/npu.sh"
 
 BUILD_DIR="$LLM_ROOT/build/gufo"
 GUFO_DIR="$LLM_ROOT/gufo"
@@ -73,11 +75,25 @@ log_info "HIP target architecture: $hip_arch"
 
 build_enable_ccache hip
 
+# The NPU module and its designs are built where XRT and IRON are installed.
+# Configure with them explicitly so a host that has the hardware fails loudly
+# when userspace disappears (an OS update wipes /opt/xilinx/xrt) instead of
+# silently building a GPU-only tree.
+npu_args=()
+if npu_present && npu_xrt_ready; then
+    while IFS= read -r arg; do npu_args+=("$arg"); done < <(npu_cmake_args)
+    log_info "NPU: $(npu_summary)"
+elif npu_present; then
+    log_warn "NPU hardware present but XRT is missing; configure stops until it is back"
+    log_warn "repair it with: ./llm npu --install"
+fi
+
 # A cache written before the launcher was wired in keeps compiling directly.
 # Reconfigure when the launcher entry is absent so the flags take effect.
 if [[ ! -f CMakeCache.txt || "$GUFO_CLEAN" == 1 ]] \
    || { (( ${#BUILD_CCACHE_ARGS[@]} )) && ! grep -q "^CMAKE_HIP_COMPILER_LAUNCHER:" CMakeCache.txt 2>/dev/null; } \
-   || ! grep -qx "CMAKE_HIP_ARCHITECTURES:STRING=$hip_arch" CMakeCache.txt 2>/dev/null; then
+   || ! grep -qx "CMAKE_HIP_ARCHITECTURES:STRING=$hip_arch" CMakeCache.txt 2>/dev/null \
+   || { (( ${#npu_args[@]} )) && ! npu_cache_matches CMakeCache.txt "${npu_args[@]}"; }; then
     cmake "$GUFO_DIR" \
         -DCMAKE_BUILD_TYPE=RelWithDebInfo \
         -DBUILD_TESTING=OFF \
@@ -89,7 +105,8 @@ if [[ ! -f CMakeCache.txt || "$GUFO_CLEAN" == 1 ]] \
         -DHIPCUB_INCLUDE_DIR="$ROCM_PATH/include" \
         -DROCPRIM_INCLUDE_DIR="$ROCM_PATH/include" \
         -DROCWMMA_INCLUDE_DIR="$ROCM_PATH/include" \
-        "${BUILD_CCACHE_ARGS[@]}"
+        "${BUILD_CCACHE_ARGS[@]}" \
+        "${npu_args[@]}"
 fi
 
 cmake --build . --parallel "$BUILD_JOBS"

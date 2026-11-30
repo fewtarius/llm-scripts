@@ -189,8 +189,8 @@ eq "supervise: does not add errexit to a caller without it" "$res" "absent"
 # break for the next consumer.
 for f in lib/log.sh lib/common.sh lib/gpu.sh lib/env.sh lib/models.sh \
          lib/gguf.sh lib/process.sh lib/profile.sh lib/validate.sh \
-         lib/download.sh lib/rust.sh lib/engines/llama.sh lib/engines/gufo.sh \
-         solver/llama.sh solver/gufo.sh; do
+         lib/download.sh lib/rust.sh lib/npu.sh lib/engines/llama.sh \
+         lib/engines/gufo.sh solver/llama.sh solver/gufo.sh; do
     if bash -c "set -u; source '$LLM_ROOT/$f'" >/dev/null 2>&1; then
         pass=$((pass+1))
     else
@@ -219,6 +219,31 @@ smoke=$(bash -c "
     printf '%s' \"\$(llama_resolve_backend 2>/dev/null || echo none)\"
 " 2>/dev/null)
 [[ -n "$smoke" ]] && ok "llama adapter resolves a backend on its own" || bad "llama adapter needs the dispatcher"
+
+# ------------------------------------------------------------------ npu ----
+# shellcheck source=lib/npu.sh
+source "$LLM_ROOT/lib/npu.sh"
+
+C="$S/CMakeCache.txt"
+cat > "$C" <<'CACHE'
+GUFO_ENABLE_NPU:STRING=ON
+GUFO_IRON_PYTHON:FILEPATH=/tmp/iron/bin/python
+CACHE
+# A cache written by an earlier configure is only reusable when it already
+# holds the NPU arguments, which is what makes an XRT install take effect
+# without --clean.
+npu_cache_matches "$C" -DGUFO_ENABLE_NPU=ON -DGUFO_IRON_PYTHON=/tmp/iron/bin/python \
+    && ok "npu cache matches its configure arguments" || bad "npu cache should match"
+npu_cache_matches "$C" -DGUFO_ENABLE_NPU=OFF \
+    && bad "npu cache should not match another mode" || ok "npu cache detects a mode change"
+npu_cache_matches "$C" -DGUFO_IRON_PYTHON=/other/python \
+    && bad "npu cache should not match another IRON" || ok "npu cache detects an IRON change"
+
+npu_missing=$(LLM_XRT_PREFIX="$S/xrt" bash -c "
+    source '$LLM_ROOT/lib/npu.sh'
+    npu_xrt_ready && echo ready || echo missing
+" 2>/dev/null)
+eq "npu reports a prefix without XRT" "$npu_missing" "missing"
 
 echo ""
 printf 'Summary passed=%d failed=%d\n' "$pass" "$fail"
