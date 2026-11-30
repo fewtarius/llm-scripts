@@ -88,6 +88,27 @@ engine_env_gufo
 [[ "${LAGUNA_KV_CACHE_TYPE:-}" == "q8_0" ]]; check "gufo: --kv-cache q8_0 sets LAGUNA_KV_CACHE_TYPE" $?
 [[ "${LAGUNA_SPARSE_ATTN:-}" == "1" ]]; check "gufo: sparse attention is on by default for Laguna" $?
 
+# Block-sparse attention is the long-context prefill lever and is approximate
+# above about 18.5k tokens, so it is stated in the profile and can be turned
+# off for exact attention.
+LLM_SPARSE_ATTN=off
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+engine_render_gufo || true
+engine_env_gufo
+[[ -z "${LAGUNA_SPARSE_ATTN:-}" ]]; check "gufo: --sparse-attn off reaches the engine" $?
+
+# The speed bias is where speculation is paid for: 64K of f16 K/V leaves the
+# room a drafter needs, so it keeps the draft the other biases give up.
+LLM_SPARSE_ATTN=auto LLM_BIAS=speed
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+[[ "$PROFILE_SPEC" == "dflash2" ]]; check "gufo: --bias speed keeps the draft" $?
+engine_render_gufo || true
+engine_env_gufo
+[[ "$PROFILE_SPARSE_ATTN" == "off" && -z "${LAGUNA_SPARSE_ATTN:-}" ]]
+check "gufo: --bias speed trades sparse for exact 64K decode" $?
+
 LLM_BIAS=context
 profile_reset
 engine_solve_gufo "$LAGUNA" || true

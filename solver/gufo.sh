@@ -197,15 +197,27 @@ solve_gufo_config() {
             (( SOLVER_GUFO_CTX == 0 )) && SOLVER_GUFO_CTX=65536
             _gufo_bias_kv f16 "$bias" "$kv_explicit"
             SOLVER_GUFO_SPARSE="off"
-            _gufo_drop_spec "$bias"
-            SOLVER_GUFO_REASONS+=("context 65536, sparse attention off (bias=speed)")
+            # 64K of f16 K/V leaves room for the drafter; this is the bias
+            # where speculation is paid for, and the runner gates it off
+            # itself when acceptance stops covering the verify rows.
+            SOLVER_GUFO_REASONS+=("sparse attention off, speculative kept (bias=speed)")
             ;;
         mtp)
             # Balanced: keep the drafter and the engine's f16 cache.
             ;;
     esac
 
-    [[ "$SOLVER_GUFO_SPARSE" == "auto" ]] && SOLVER_GUFO_SPARSE="on"
+    # Block-sparse attention is the prefill lever for a long context, so a
+    # profile that buys context keeps it: with the whole document as the
+    # prompt it measured 958.0 tok/s against 694.6 dense at 100,616 tokens,
+    # and 965.5 against 633.4 at 141,211 (docs/internal/models/laguna/
+    # EXPERIMENTS.md). It is approximate above about 18.5k tokens, which the
+    # profile states rather than hiding; --sparse-attn off is exact and pays
+    # that prefill back.
+    if [[ "$SOLVER_GUFO_SPARSE" == "auto" ]]; then
+        SOLVER_GUFO_SPARSE="on"
+        SOLVER_GUFO_REASONS+=("sparse attention on (approx above ~18.5k tokens; --sparse-attn off is exact)")
+    fi
     SOLVER_GUFO_REASONS+=("context: $( ((SOLVER_GUFO_CTX>0)) && echo "$SOLVER_GUFO_CTX" || echo native )")
     return 0
 }
