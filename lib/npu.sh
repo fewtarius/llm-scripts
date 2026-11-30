@@ -85,6 +85,13 @@ npu_cmake_args() {
     if npu_iron_ready; then
         printf '%s\n' "-DGUFO_IRON_PYTHON=$LLM_IRON_PYTHON"
     fi
+    # aiecc runs xclbinutil as its last step. It lives in XRT's bin directory,
+    # which is never on PATH, so name it directly rather than relying on the
+    # caller's environment.
+    local xclbinutil="$LLM_XRT_PREFIX/bin/xclbinutil"
+    if [[ -x "$xclbinutil" ]]; then
+        printf '%s\n' "-DGUFO_XCLBINUTIL=$xclbinutil"
+    fi
 }
 
 #: True when every -DNAME=VALUE argument is already in a CMakeCache.txt.
