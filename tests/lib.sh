@@ -43,6 +43,8 @@ M="$LLM_MODEL_DIR"
 : > "$M/mmproj-Model.gguf"
 : > "$M/With Space.gguf"
 : > "$M/Unique-Alpha-UD-Q4_K_XL.gguf"
+mkdir -p "$M/MTP"
+: > "$M/MTP/mtp-Unique-Alpha-Q8_0.gguf"
 
 llm_is_later_shard "$M/Model-UD-Q4_K_XL-00002-of-00002.gguf" && ok "later shard recognised" || bad "later shard not recognised"
 llm_is_later_shard "$M/Model-UD-Q4_K_XL-00001-of-00002.gguf" && bad "first shard treated as later" || ok "first shard not treated as later"
@@ -54,6 +56,8 @@ llm_is_sidecar "$M/Model-UD-Q4_K_XL.gguf" && bad "plain model treated as sidecar
 eq "base name strips shard and quant" "$(llm_model_base_name "$M/Model-UD-Q4_K_XL-00001-of-00002.gguf")" "Model"
 eq "drafter discovery prefers -gufo" "$(basename "$(llm_find_sidecar "$M/Model-UD-Q4_K_XL.gguf" dflash)")" "Model-DFlash-Q8_0-gufo.gguf"
 eq "prefix drafter discovery" "$(basename "$(llm_find_sidecar "$M/Model-UD-Q4_K_XL.gguf" mtp)")" "mtp-Model-Q8_0.gguf"
+# The upstream Flash-Next release ships its MTP head in an MTP/ subfolder.
+eq "drafter discovery searches the MTP subfolder" "$(basename "$(llm_find_sidecar "$M/Unique-Alpha-UD-Q4_K_XL.gguf" mtp)")" "mtp-Unique-Alpha-Q8_0.gguf"
 llm_find_sidecar "$M/Model-UD-Q4_K_XL.gguf" nosuch >/dev/null 2>&1 && bad "missing drafter reported as found" || ok "missing drafter returns failure"
 eq "entries exclude shards and sidecars" "$(llm_model_entries | wc -l)" "4"
 eq "resolve by unique substring" "$(basename "$(llm_resolve_model Unique-Alpha 2>/dev/null)")" "Unique-Alpha-UD-Q4_K_XL.gguf"

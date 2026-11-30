@@ -97,6 +97,9 @@ contains "doctor reports the root" "$LLM_ROOT"
 run 0 "env prints an export line" env --engine llama.cpp --backend rocm
 contains "env exports ROCM_PATH" "ROCM_PATH="
 
+run 0 "npu dispatches to the installer" npu --help
+contains "npu describes what it inspects" "AMD XDNA NPU"
+
 run 2 "serve without a model is a usage error" serve
 contains "missing model explains how to list models" "llm models"
 not_contains "missing model does not dump the whole usage block" "Speculative:"
@@ -142,7 +145,7 @@ log_info "command coverage"
 
 declare -A COVERED=(
     [serve]=1 [profile]=1 [models]=1 [pull]=1 [build]=1
-    [doctor]=1 [tune]=1 [env]=1 [metrics]=1
+    [doctor]=1 [tune]=1 [env]=1 [metrics]=1 [npu]=1
 )
 
 documented=$("$LLM" --help 2>&1 | sed -nE 's/^    llm ([a-z]+).*/\1/p' | sort -u)

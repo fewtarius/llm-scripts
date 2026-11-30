@@ -110,13 +110,14 @@ llm_resolve_model() {
 }
 
 # Find a drafter beside the model. Suffix (Base-DFlash-Quant) and prefix
-# (mtp-Base-Quant) layouts are accepted. A metadata-patched -gufo.gguf copy
-# wins when present.
+# (mtp-Base-Quant) layouts are accepted, and the MTP/ subfolder the upstream
+# Flash-Next release uses is searched like the model directory. A
+# metadata-patched -gufo.gguf copy wins when present.
 llm_find_sidecar() {
     local model="$1" pattern="$2"
     shift 2
     local dirs=("$@")
-    [[ ${#dirs[@]} -eq 0 ]] && dirs=("$LLM_MODEL_DIR" "$LLM_MODEL_DIR/disable")
+    [[ ${#dirs[@]} -eq 0 ]] && dirs=("$LLM_MODEL_DIR" "$LLM_MODEL_DIR/MTP" "$LLM_MODEL_DIR/disable")
     local base="${model##*/}"
     local base_lc
     base=$(llm_model_base_name "$model")

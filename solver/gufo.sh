@@ -131,7 +131,9 @@ _gufo_solve_spec() {
                 nextn=$(gguf_get nextn_predict_layers 0)
                 if (( nextn > 0 )); then
                     SOLVER_GUFO_SPEC="mtp"
-                    SOLVER_GUFO_DRAFT_MODEL="embedded"
+                    # The block lives in the model's own file, so that file is
+                    # the draft model. gufo has no "embedded" path.
+                    SOLVER_GUFO_DRAFT_MODEL="$model"
                     SOLVER_GUFO_DRAFT_KIND="mtp"
                     SOLVER_GUFO_REASONS+=("embedded MTP head (nextn_predict_layers=$nextn)")
                 else
@@ -200,7 +202,9 @@ solve_gufo_config() {
             # 64K of f16 K/V leaves room for the drafter; this is the bias
             # where speculation is paid for, and the runner gates it off
             # itself when acceptance stops covering the verify rows.
-            SOLVER_GUFO_REASONS+=("sparse attention off, speculative kept (bias=speed)")
+            [[ "$SOLVER_GUFO_FAMILY" == "laguna" ]] && {
+                SOLVER_GUFO_REASONS+=("sparse attention off, speculative kept (bias=speed)")
+            }
             ;;
         mtp)
             # Balanced: keep the drafter and the engine's f16 cache.
@@ -215,9 +219,15 @@ solve_gufo_config() {
     # profile states rather than hiding; --sparse-attn off is exact and pays
     # that prefill back.
     if [[ "$SOLVER_GUFO_SPARSE" == "auto" ]]; then
-        SOLVER_GUFO_SPARSE="on"
-        SOLVER_GUFO_REASONS+=("sparse attention on (approx above ~18.5k tokens; --sparse-attn off is exact)")
+        if [[ "$SOLVER_GUFO_FAMILY" == "laguna" ]]; then
+            SOLVER_GUFO_SPARSE="on"
+            SOLVER_GUFO_REASONS+=("sparse attention on (approx above ~18.5k tokens; --sparse-attn off is exact)")
+        fi
     fi
+    # LAGUNA_SPARSE_ATTN is the only sparse-attention switch gufo exports, and
+    # the adapter applies it for the Laguna family alone. Reporting a value for
+    # another family would describe a setting that never reaches the engine.
+    [[ "$SOLVER_GUFO_FAMILY" != "laguna" ]] && SOLVER_GUFO_SPARSE="n/a"
     SOLVER_GUFO_REASONS+=("context: $( ((SOLVER_GUFO_CTX>0)) && echo "$SOLVER_GUFO_CTX" || echo native )")
     return 0
 }

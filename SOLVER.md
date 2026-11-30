@@ -344,7 +344,7 @@ Bias semantics:
 | `context` (default) | q8_0 | Drop the drafter; the freed headroom and the denser cache both go to context |
 | `mtp` | f16 | Keep the drafter for decode speed |
 | `quality` | f16 | Pin f16, drop the drafter |
-| `speed` | f16 | 65536 context, sparse attention off, no drafter |
+| `speed` | f16 | 65536 context, sparse attention off (Laguna), drafter kept |
 
 The bias supplies the default for the dimensions it steers. An explicit
 `--kv-cache` or `--ctx` is the narrower request and outranks it, so
@@ -363,9 +363,15 @@ KV translation happens in `lib/engines/gufo.sh`:
 - Qwen families: `QWEN_KV_CACHE_TYPE=q8_0`
 - Other families: gufo has no switch; the request is reported and ignored
 
-Sparse attention maps to `LAGUNA_SPARSE_ATTN=1` and is Laguna-only.
+Sparse attention maps to `LAGUNA_SPARSE_ATTN=1` and is Laguna-only. Every
+other family reports `n/a` in the profile rather than a value the adapter
+never exports; an explicit `--sparse-attn` there warns and is dropped.
 
-Speculative drafters are discovered from the model base name. A patched
-`-gufo.gguf` copy is preferred, and `tools/gguf_validate.py` rejects a
-drafter the loader cannot execute before the server is started.
+Speculative drafters are discovered from the model base name, in the model
+directory, its `MTP/` subfolder (the layout the upstream Flash-Next release
+uses) and `disable/`. A patched `-gufo.gguf` copy is preferred, and
+`tools/gguf_validate.py` rejects a drafter the loader cannot execute before
+the server is started. A checkpoint that carries its own nextn block
+(`nextn_predict_layers > 0`) drafts from its own file: `--mtp-model` points
+at the model, because gufo opens that argument as a GGUF.
 <!-- Documentation license: CC-BY-NC-SA-4.0. Source code: GPL-3.0-or-later. -->

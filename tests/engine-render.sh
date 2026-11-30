@@ -142,6 +142,30 @@ engine_solve_gufo "$LAGUNA" || true
 [[ "$PROFILE_KV_CACHE" == "f16" ]]
 check "gufo: q8_0 KV falls back to f16 where the family has no switch" $?
 
+# Sparse attention is a Laguna switch. A family without one must report n/a
+# rather than a value the adapter never exports.
+FLASHNEXT="$SANDBOX/models/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf"
+: > "$FLASHNEXT"
+export FIXTURE_JSON='{"general.architecture":"qwen4exp","qwen4exp.block_count":48,"qwen4exp.nextn_predict_layers":0}'
+LLM_BIAS=mtp LLM_SPARSE_ATTN=auto LLM_KV_CACHE=f16
+profile_reset
+engine_solve_gufo "$FLASHNEXT" || true
+engine_render_gufo || true
+engine_env_gufo
+[[ "$PROFILE_SPARSE_ATTN" == "n/a" ]]
+check "gufo: sparse attention is n/a where the family has no switch" $?
+[[ -z "${LAGUNA_SPARSE_ATTN:-}" ]]
+check "gufo: no sparse env where the family has no switch" $?
+
+# A checkpoint that carries its own MTP block drafts from its own file. gufo
+# opens --mtp-model as a GGUF, so the model path is the draft model.
+export FIXTURE_JSON='{"general.architecture":"qwen4exp","qwen4exp.block_count":49,"qwen4exp.nextn_predict_layers":1}'
+profile_reset
+engine_solve_gufo "$FLASHNEXT" || true
+[[ "$PROFILE_SPEC" == "mtp" ]]; check "gufo: an embedded MTP head enables speculation" $?
+engine_render_gufo || true
+argv_pair "--mtp-model" "$FLASHNEXT"; check "gufo: an embedded MTP head drafts from the model file" $?
+
 # --------------------------------------------------------------- llama ------
 QWEN="$SANDBOX/models/Qwen3.6-Test-UD-Q4_K_XL.gguf"
 : > "$QWEN"

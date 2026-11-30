@@ -127,7 +127,11 @@ engine_render_gufo() {
             PROFILE_ARGS+=(--speculative dspark --dspark-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")
             ;;
         mtp)
-            PROFILE_ARGS+=(--speculative mtp --mtp-model "${PROFILE_DRAFT_MODEL:-embedded}" -d "$PROFILE_DRAFT_TOKENS")
+            if [[ -z "$PROFILE_DRAFT_MODEL" ]]; then
+                log_error "no MTP head for $(basename "$PROFILE_MODEL"); install one or use --spec off"
+                return 1
+            fi
+            PROFILE_ARGS+=(--speculative mtp --mtp-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")
             ;;
     esac
 

@@ -62,6 +62,21 @@ mutate "gufo sparse dropped" lib/engines/gufo.sh \
   'unset LAGUNA_SPARSE_ATTN' \
   ./tests/engine-render.sh
 
+mutate "gufo reports a sparse switch no family exports" solver/gufo.sh \
+  '    [[ "$SOLVER_GUFO_FAMILY" != "laguna" ]] && SOLVER_GUFO_SPARSE="n/a"' \
+  '    :' \
+  ./tests/engine-render.sh
+
+mutate "drafter discovery stops searching MTP/" lib/models.sh \
+  'dirs=("$LLM_MODEL_DIR" "$LLM_MODEL_DIR/MTP" "$LLM_MODEL_DIR/disable")' \
+  'dirs=("$LLM_MODEL_DIR" "$LLM_MODEL_DIR/disable")' \
+  ./tests/lib.sh
+
+mutate "gufo passes a sentinel instead of the draft model" lib/engines/gufo.sh \
+  'PROFILE_ARGS+=(--speculative mtp --mtp-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")' \
+  'PROFILE_ARGS+=(--speculative mtp --mtp-model embedded -d "$PROFILE_DRAFT_TOKENS")' \
+  ./tests/engine-render.sh
+
 mutate "gufo bias=context no longer drops the draft" solver/gufo.sh \
   '        context)
             # The context bias trades fidelity for room' \
