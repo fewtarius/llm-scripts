@@ -54,6 +54,102 @@ hf_list_quants() {
     echo "$files" | grep -oE '[Qq][0-9]+[_-]?K?_?[SMXL]?' | sort -u | head -20
 }
 
+# Download one projector (mmproj) from a HuggingFace repo.
+#
+# The upstream name is mmproj-<quant>.gguf, which does not say which model it
+# belongs to. A directory can hold several vision models and the engines load
+# a mismatched projector without complaint, so the stored name carries the
+# model: mmproj-<base>-<quant>.gguf. That is the name llm_find_projector
+# looks for first.
+download_projector() {
+    local input="$1" file="${2:-mmproj-BF16.gguf}"
+    local repo="${input%%:*}"
+    local target_dir="${LLM_MODEL_DIR}"
+    local base quant info size sha target part have got
+
+    if ! command -v jq >/dev/null 2>&1; then
+        log_error "jq is required for --projector but is not installed"
+        return 1
+    fi
+    if ! command -v curl >/dev/null 2>&1; then
+        log_error "curl is required for --projector but is not installed"
+        return 1
+    fi
+
+    info=$(hf_api_get "models/$repo?blobs=true" 2>/dev/null | hf_file_info "$file" || true)
+    if [[ -z "$info" ]]; then
+        log_error "$repo has no $file"
+        echo "  Files: curl -s https://huggingface.co/api/models/$repo" >&2
+        return 1
+    fi
+    size=$(printf '%s' "$info" | jq -r '.size // .lfs.size // empty' 2>/dev/null || true)
+    sha=$(printf '%s' "$info" | jq -r '.lfs.sha256 // empty' 2>/dev/null || true)
+    [[ ! "$size" =~ ^[0-9]+$ ]] && size=""
+    [[ ! "$sha" =~ ^[0-9a-fA-F]{64}$ ]] && sha=""
+
+    base="${repo##*/}"
+    case "$base" in
+        *-GGUF|*-gguf) base="${base%-*}" ;;
+    esac
+    quant="BF16"
+    if [[ "$file" =~ -([A-Za-z0-9_]+)\.gguf$ ]]; then
+        quant="${BASH_REMATCH[1]}"
+    fi
+    target="$target_dir/mmproj-$base-$quant.gguf"
+    part="$target.part"
+    mkdir -p "$target_dir"
+
+    if [[ -f "$target" ]]; then
+        have=$(stat -c %s "$target" 2>/dev/null || stat -f %z "$target" 2>/dev/null || echo 0)
+        if [[ -n "$size" && "$have" != "$size" ]]; then
+            echo -e "${YELLOW}Cached projector has wrong size: $target${NC}"
+            rm -f -- "$target"
+        else
+            echo -e "${GREEN}Already exists: $target${NC}"
+            if [[ -z "$sha" ]]; then
+                return 0
+            fi
+            got=$(sha256sum "$target" | awk '{ print $1 }')
+            if [[ "$got" == "$sha" ]]; then
+                echo -e "${GREEN}Checksum OK${NC}"
+                return 0
+            fi
+            echo -e "${RED}Checksum mismatch, downloading again${NC}"
+            rm -f -- "$target"
+        fi
+    fi
+
+    echo -e "${BLUE}Downloading $file from $repo${NC}"
+    echo -e "  Target: $target"
+    rm -f -- "$part"
+    if ! curl -L --fail --progress-bar -C - -o "$part" \
+        "https://huggingface.co/$repo/resolve/main/$file"; then
+        rm -f -- "$part"
+        log_error "Download failed: $file"
+        return 1
+    fi
+
+    have=$(stat -c %s "$part" 2>/dev/null || stat -f %z "$part" 2>/dev/null || echo 0)
+    if [[ -n "$size" && "$have" != "$size" ]]; then
+        log_error "Size mismatch: got $have bytes, expected $size"
+        rm -f -- "$part"
+        return 1
+    fi
+    if [[ -n "$sha" ]]; then
+        got=$(sha256sum "$part" | awk '{ print $1 }')
+        if [[ "$got" != "$sha" ]]; then
+            log_error "Checksum mismatch: got $got, expected $sha"
+            rm -f -- "$part"
+            return 1
+        fi
+    else
+        log_warn "No checksum published for $file; size checked only"
+    fi
+    mv -- "$part" "$target"
+    log_ok "Projector: $target"
+    return 0
+}
+
 download_model() {
     local input="$1"
     local quant="${2:-Q4_K_M}"

@@ -88,9 +88,18 @@ validate_settings() {
     validate_enum "bias" "${LLM_BIAS:-}" mtp context quality speed >/dev/null || true
     validate_enum "speculative mode" "${LLM_SPEC:-}" auto off dflash2 mtp dspark >/dev/null || true
     validate_enum "sparse attention" "${LLM_SPARSE_ATTN:-}" auto on off >/dev/null || true
+    validate_enum "vision" "${LLM_VISION:-}" auto on off >/dev/null || true
     validate_enum "reasoning" "${LLM_REASONING:-}" on off auto >/dev/null || true
     validate_enum "load mode" "${LLM_LOAD_MODE:-}" auto none mmap mlock dio >/dev/null || true
     validate_enum "fit" "${LLM_FIT:-}" on off >/dev/null || true
+
+    if [[ -n "${LLM_MMPROJ:-}" ]]; then
+        if [[ ! -f "$LLM_MMPROJ" ]]; then
+            _invalid "projector not found: $LLM_MMPROJ"
+        elif [[ "$LLM_MMPROJ" != *.gguf ]]; then
+            _invalid "projector must be a .gguf file: $LLM_MMPROJ"
+        fi
+    fi
 
     if [[ "$engine" == "gufo" ]]; then
         # gufo rejects anything but f16/q8_0 at model load, per family.

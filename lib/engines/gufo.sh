@@ -98,6 +98,29 @@ engine_solve_gufo() {
     PROFILE_SPARSE_ATTN="$SOLVER_GUFO_SPARSE"
     PROFILE_CACHE_RAM="${LLM_CACHE_RAM:-}"
     PROFILE_CACHE_DISK="${LLM_CACHE_DISK:-}"
+
+    # gufo loads a Qwen vision projector and rejects an image request without
+    # one. Only the Qwen extension has an image path.
+    PROFILE_MMPROJ=""
+    local mmproj vision_rc=0
+    if mmproj=$(llm_resolve_projector "$model"); then
+        case "$PROFILE_FAMILY" in
+            qwen|qwen-flash-next) PROFILE_MMPROJ="$mmproj" ;;
+            *)
+                log_error "gufo vision is available for Qwen families only; $PROFILE_FAMILY has no image path"
+                return 1
+                ;;
+        esac
+    else
+        vision_rc=$?
+        (( vision_rc == 2 )) && return 1
+    fi
+    if [[ -n "$PROFILE_MMPROJ" ]]; then
+        SOLVER_GUFO_REASONS+=("vision: $(basename "$PROFILE_MMPROJ")")
+    elif [[ "${LLM_VISION:-auto}" == "off" && -f "$(dirname "$model")/mmproj-BF16.gguf" ]]; then
+        log_warn "gufo auto-loads $(dirname "$model")/mmproj-BF16.gguf; --no-vision cannot override it"
+    fi
+
     if [[ "$PROFILE_FAMILY" != "laguna" && "${LLM_SPARSE_ATTN:-auto}" != "auto" ]]; then
         log_warn "sparse attention is a Laguna feature; ignoring --sparse-attn for family $PROFILE_FAMILY"
     fi
@@ -118,6 +141,7 @@ engine_render_gufo() {
     PROFILE_ARGS+=(serve llm --model "$PROFILE_MODEL")
     (( PROFILE_CTX > 0 )) && PROFILE_ARGS+=(--context "$PROFILE_CTX")
     PROFILE_ARGS+=(--sessions "$PROFILE_SESSIONS")
+    [[ -n "$PROFILE_MMPROJ" ]] && PROFILE_ARGS+=(--mmproj "$PROFILE_MMPROJ")
 
     case "$PROFILE_SPEC" in
         dflash2)

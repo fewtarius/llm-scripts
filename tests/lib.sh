@@ -41,6 +41,9 @@ M="$LLM_MODEL_DIR"
 : > "$M/Model-DFlash-Q8_0-gufo.gguf"
 : > "$M/mtp-Model-Q8_0.gguf"
 : > "$M/mmproj-Model.gguf"
+: > "$M/mmproj-Model-Q8_0.gguf"
+: > "$M/mmproj-Model-BF16.gguf"
+: > "$M/mmproj-BF16.gguf"
 : > "$M/With Space.gguf"
 : > "$M/Unique-Alpha-UD-Q4_K_XL.gguf"
 mkdir -p "$M/MTP"
@@ -59,6 +62,19 @@ eq "prefix drafter discovery" "$(basename "$(llm_find_sidecar "$M/Model-UD-Q4_K_
 # The upstream Flash-Next release ships its MTP head in an MTP/ subfolder.
 eq "drafter discovery searches the MTP subfolder" "$(basename "$(llm_find_sidecar "$M/Unique-Alpha-UD-Q4_K_XL.gguf" mtp)")" "mtp-Unique-Alpha-Q8_0.gguf"
 llm_find_sidecar "$M/Model-UD-Q4_K_XL.gguf" nosuch >/dev/null 2>&1 && bad "missing drafter reported as found" || ok "missing drafter returns failure"
+eq "projector discovery prefers a BF16 per-model file" \
+    "$(basename "$(llm_find_projector "$M/Model-UD-Q4_K_XL.gguf")")" "mmproj-Model-BF16.gguf"
+eq "projector discovery falls back to the generic name" \
+    "$(basename "$(llm_find_projector "$M/Unique-Alpha-UD-Q4_K_XL.gguf")")" "mmproj-BF16.gguf"
+eq "explicit projector outranks discovery" \
+    "$(basename "$(LLM_VISION= LLM_MMPROJ="$M/mmproj-Model-Q8_0.gguf" llm_resolve_projector "$M/Model-UD-Q4_K_XL.gguf")")" \
+    "mmproj-Model-Q8_0.gguf"
+LLM_VISION=off LLM_MMPROJ= llm_resolve_projector "$M/Model-UD-Q4_K_XL.gguf" >/dev/null 2>&1 \
+    && bad "vision off still resolved a projector" || ok "vision off resolves nothing"
+mkdir -p "$M/empty"
+: > "$M/empty/Lonely-UD-Q4_K_XL.gguf"
+LLM_VISION=on LLM_MMPROJ= llm_resolve_projector "$M/empty/Lonely-UD-Q4_K_XL.gguf" >/dev/null 2>&1
+[[ $? -eq 2 ]] && ok "vision on without a projector is a hard error" || bad "vision on without a projector was accepted"
 eq "entries exclude shards and sidecars" "$(llm_model_entries | wc -l)" "4"
 eq "resolve by unique substring" "$(basename "$(llm_resolve_model Unique-Alpha 2>/dev/null)")" "Unique-Alpha-UD-Q4_K_XL.gguf"
 eq "resolve a name with a space" "$(basename "$(llm_resolve_model "With Space" 2>/dev/null)")" "With Space.gguf"

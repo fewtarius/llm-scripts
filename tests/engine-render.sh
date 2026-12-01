@@ -166,12 +166,34 @@ engine_solve_gufo "$FLASHNEXT" || true
 engine_render_gufo || true
 argv_pair "--mtp-model" "$FLASHNEXT"; check "gufo: an embedded MTP head drafts from the model file" $?
 
+# A projector named for the model is discovered and reaches the engine. gufo
+# needs the explicit path because the upstream generic name is ambiguous in a
+# directory holding more than one vision model.
+PROJECTOR="$SANDBOX/models/mmproj-Qwen3.8-Flash-Next-BF16.gguf"
+: > "$PROJECTOR"
+unset LLM_MMPROJ
+LLM_VISION=auto
+profile_reset
+engine_solve_gufo "$FLASHNEXT" || true
+engine_render_gufo || true
+[[ "$PROFILE_MMPROJ" == "$PROJECTOR" ]]; check "gufo: profile records the discovered projector" $?
+argv_pair "--mmproj" "$PROJECTOR"; check "gufo: renders --mmproj" $?
+
+# --no-vision renders no projector.
+LLM_VISION=off
+profile_reset
+engine_solve_gufo "$FLASHNEXT" || true
+engine_render_gufo || true
+! argv_has "--mmproj"; check "gufo: --no-vision renders no --mmproj" $?
+
 # --------------------------------------------------------------- llama ------
 QWEN="$SANDBOX/models/Qwen3.6-Test-UD-Q4_K_XL.gguf"
 : > "$QWEN"
 export FIXTURE_JSON='{"general.architecture":"qwen3moe","qwen3moe.block_count":40,"qwen3moe.embedding_length":4096,"qwen3moe.attention.head_count":32,"qwen3moe.attention.head_count_kv":4,"qwen3moe.attention.key_length":128,"qwen3moe.attention.value_length":128,"qwen3moe.context_length":32768,"qwen3moe.expert_count":128,"qwen3moe.expert_used_count":8}'
 LLM_ENGINE=llama.cpp
 LLM_CTX=32768 LLM_SESSIONS=2 LLM_KV_CACHE=q8_0 LLM_BIAS=mtp LLM_SPEC=off
+LLM_VISION=auto
+unset LLM_MMPROJ
 LLM_GPU_BUDGET_BYTES=$(( 60 * 1073741824 ))
 profile_reset
 engine_solve_llama "$QWEN" || true
@@ -184,9 +206,20 @@ argv_pair "-np" "2"; check "llama: --sessions maps to -np" $?
 argv_has "--no-mmproj"; check "llama: default run disables mmproj" $?
 [[ "$PROFILE_SPEC" == "off" ]]; check "llama: --spec off disables drafting" $?
 
+# The same discovery enables llama.cpp vision.
+PROJECTOR_L="$SANDBOX/models/mmproj-Qwen3.6-Test-BF16.gguf"
+: > "$PROJECTOR_L"
+unset LLM_MMPROJ
+LLM_VISION=auto
+profile_reset
+engine_solve_llama "$QWEN" || true
+engine_render_llama || true
+argv_pair "--mmproj" "$PROJECTOR_L"; check "llama: renders --mmproj for a discovered projector" $?
+! argv_has "--no-mmproj"; check "llama: --mmproj replaces --no-mmproj" $?
+
 # JSON contract
 json=$(profile_emit_json)
-python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["engine"]=="llama.cpp"; assert d["context"]==32768; assert isinstance(d["args"], list)' <<< "$json"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["engine"]=="llama.cpp"; assert d["context"]==32768; assert isinstance(d["args"], list); assert d["mmproj"].endswith("mmproj-Qwen3.6-Test-BF16.gguf")' <<< "$json"
 check "profile: JSON is valid and carries the resolved values" $?
 
 echo ""

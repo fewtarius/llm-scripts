@@ -153,6 +153,87 @@ llm_find_sidecar() {
     return 1
 }
 
+# The image projector (mmproj) that belongs to a model. Upstream names files
+# mmproj-<quant>.gguf, which is ambiguous in a directory holding several
+# vision models: the wrong projector loads without complaint and produces
+# meaningless embeddings. A per-model name (mmproj-<base>-<quant>.gguf) wins,
+# and the generic name is accepted last because that is what gufo discovers
+# on its own.
+llm_find_projector() {
+    local model="$1" dir base base_lc f fb files=()
+    [[ -f "$model" ]] || return 1
+    dir=$(dirname "$model")
+    base=$(llm_model_base_name "$model")
+    [[ -z "$base" ]] && return 1
+    base_lc="${base,,}"
+    mapfile -t files < <(find "$dir" -maxdepth 1 -iname 'mmproj*.gguf' -type f 2>/dev/null | sort)
+    (( ${#files[@]} )) || return 1
+
+    # Per-model names, BF16 first: gufo's vision encoder is BF16.
+    for f in "${files[@]}"; do
+        fb=$(basename "$f" | tr '[:upper:]' '[:lower:]')
+        case "$fb" in
+            "mmproj-${base_lc}-"*.gguf|"mmproj-${base_lc}.gguf") ;;
+            *) continue ;;
+        esac
+        [[ "$fb" == *bf16* ]] && { printf '%s\n' "$f"; return 0; }
+    done
+    for f in "${files[@]}"; do
+        fb=$(basename "$f" | tr '[:upper:]' '[:lower:]')
+        case "$fb" in
+            "mmproj-${base_lc}-"*.gguf|"mmproj-${base_lc}.gguf") printf '%s\n' "$f"; return 0 ;;
+        esac
+    done
+
+    # Generic names last, BF16 first.
+    for f in "${files[@]}"; do
+        fb=$(basename "$f" | tr '[:upper:]' '[:lower:]')
+        [[ "$fb" == "mmproj-bf16.gguf" ]] && { printf '%s\n' "$f"; return 0; }
+    done
+    for f in "${files[@]}"; do
+        fb=$(basename "$f" | tr '[:upper:]' '[:lower:]')
+        [[ "$fb" == "mmproj-f16.gguf" || "$fb" == "mmproj.gguf" ]] && { printf '%s\n' "$f"; return 0; }
+    done
+    return 1
+}
+
+# The projector a run should use.
+#   0 - path on stdout
+#   1 - vision is off, or on in auto mode with nothing beside the model
+#   2 - the request is unusable (explicit file missing, or --vision with no file)
+llm_resolve_projector() {
+    local model="$1" path
+    if [[ -n "${LLM_MMPROJ:-}" ]]; then
+        if [[ ! -f "$LLM_MMPROJ" ]]; then
+            log_error "Projector not found: $LLM_MMPROJ"
+            return 2
+        fi
+        if [[ "$LLM_MMPROJ" != *.gguf ]]; then
+            log_error "Projector must be a .gguf file: $LLM_MMPROJ"
+            return 2
+        fi
+        realpath "$LLM_MMPROJ"
+        return 0
+    fi
+    case "${LLM_VISION:-auto}" in
+        off|false|0) return 1 ;;
+        on|true|1)
+            if path=$(llm_find_projector "$model"); then
+                printf '%s\n' "$path"
+                return 0
+            fi
+            log_error "Vision requested but no projector found for $(basename "$model")"
+            log_info "Place mmproj-<model>-BF16.gguf beside the model, or pass --mmproj PATH"
+            return 2
+            ;;
+        *)
+            path=$(llm_find_projector "$model") || return 1
+            printf '%s\n' "$path"
+            return 0
+            ;;
+    esac
+}
+
 llm_list_models() {
     local f size_gib entries
     printf '\n%s\n\n' "${CYAN}Models in $LLM_MODEL_DIR${NC}"

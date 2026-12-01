@@ -170,7 +170,7 @@ fi
 for opt in --engine -b --model --threads --ngl --ctx --sessions --kv-cache \
            --cache-type-k --cache-type-v --cache-ram --cache-disk --ubatch-size \
            --bias --spec --draft-tokens --sparse-attn --host --port --reasoning \
-           --reasoning-budget --extra-args --alias; do
+           --reasoning-budget --extra-args --alias --mmproj; do
     out=$("$LLM" serve --model Test-Model-UD-Q4_K_XL "$opt" 2>&1)
     rc=$?
     if (( rc == 2 )) && ! grep -q 'unbound variable' <<< "$out"; then
@@ -243,6 +243,7 @@ reject "rejects an unknown engine" "Unknown engine" profile M --engine banana
 reject "rejects gufo kv types it cannot run" "kv cache .gufo." profile --engine gufo M --kv-cache q4_k
 reject "rejects GPU layers on gufo" "GPU layers do not apply" profile --engine gufo M --ngl 99
 reject "rejects sparse attention on llama.cpp" "sparse attention" profile --engine llama.cpp M --sparse-attn on
+reject "rejects a missing projector file" "projector not found" profile M --mmproj "$SANDBOX/nope.gguf"
 
 out=$(LLM_SESSIONS=0 "$LLM" profile M 2>&1)
 if (( $? != 0 )) && grep -q "at least 1" <<< "$out"; then
@@ -250,6 +251,15 @@ if (( $? != 0 )) && grep -q "at least 1" <<< "$out"; then
     pass=$((pass + 1))
 else
     log_error "invalid LLM_SESSIONS accepted"
+    fail=$((fail + 1))
+fi
+
+out=$(LLM_VISION=banana "$LLM" profile M 2>&1)
+if (( $? != 0 )) && grep -q "vision must be one of" <<< "$out"; then
+    log_ok "rejects an unknown vision mode from the environment"
+    pass=$((pass + 1))
+else
+    log_error "invalid LLM_VISION accepted"
     fail=$((fail + 1))
 fi
 

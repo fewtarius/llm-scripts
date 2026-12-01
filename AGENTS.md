@@ -38,6 +38,9 @@ Rules:
 - Engine environment variables are an implementation detail. If an engine
   only has an environment switch (gufo's `LAGUNA_KV_CACHE_TYPE`), the adapter
   sets it from `PROFILE_KV_CACHE`.
+- Projector discovery is engine-neutral (`lib/models.sh`). An adapter only
+  translates `PROFILE_MMPROJ` into its flag, and gufo accepts vision on the
+  Qwen families that have an image path.
 - A missing binary is fatal for `serve`, but `LLM_DRY_RUN=1` (used by
   `llm profile`) renders the command anyway.
 
@@ -54,6 +57,7 @@ emits text or JSON.
 | `SESSIONS` | Concurrent sessions |
 | `KV_CACHE` | `f16`, `q8_0`, `q4_0` (llama uses `k/v` form) |
 | `SPEC`, `DRAFT_MODEL`, `DRAFT_TOKENS` | Speculative policy |
+| `MMPROJ` | Image projector path, empty when vision is off |
 | `SPARSE_ATTN` | `on`, `off`, `auto`, `n/a` |
 | `CACHE_RAM`, `CACHE_DISK` | Cache budgets |
 | `BIAS` | Solver bias |

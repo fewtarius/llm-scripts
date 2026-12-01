@@ -38,7 +38,7 @@ ${YELLOW}Usage:${NC}
     llm [serve] [options] MODEL
     llm profile [options] MODEL [--json] [--save]
     llm models
-    llm pull MODEL[:QUANT]
+    llm pull REPO[:QUANT] [--projector]
     llm build [--engine llama.cpp|gufo|all] [--backend auto|vulkan|rocm|both|metal]
               [--rebuild|--clean|--sdk-only] [--print-command]
     llm doctor
@@ -73,6 +73,13 @@ ${YELLOW}Speculative:${NC}
 
 ${YELLOW}Attention:${NC}
     --sparse-attn MODE   auto, on, off (gufo Laguna)
+
+${YELLOW}Vision:${NC}
+    --vision             Require the model's image projector
+    --no-vision          Do not load an image projector
+    --mmproj PATH        Explicit projector file (implies --vision)
+    A projector beside the model named mmproj-<model>-BF16.gguf is used
+    automatically; --vision fails when none is found.
 
 ${YELLOW}Server:${NC}
     --host IP            Bind address (default 127.0.0.1)
@@ -147,6 +154,9 @@ parse_options() {
             --spec) option_value "$1" "${2-}"; LLM_SPEC="$2"; shift 2 ;;
             --draft-tokens) option_value "$1" "${2-}"; LLM_DRAFT_TOKENS="$2"; shift 2 ;;
             --sparse-attn) option_value "$1" "${2-}"; LLM_SPARSE_ATTN="$2"; shift 2 ;;
+            --vision) LLM_VISION=on; shift ;;
+            --no-vision) LLM_VISION=off; shift ;;
+            --mmproj) option_value "$1" "${2-}"; LLM_MMPROJ="$2"; LLM_VISION=on; shift 2 ;;
             --host) option_value "$1" "${2-}"; LLM_HOST="$2"; shift 2 ;;
             --port) option_value "$1" "${2-}"; LLM_PORT="$2"; shift 2 ;;
             --reasoning) option_value "$1" "${2-}"; LLM_REASONING="$2"; shift 2 ;;
@@ -170,7 +180,8 @@ parse_options() {
     _export_if_set LLM_ENGINE LLM_BACKEND LLM_ALIAS LLM_THREADS LLM_NGL LLM_FIT \
         LLM_CTX LLM_SESSIONS LLM_KV_CACHE LLM_CACHE_TYPE_K LLM_CACHE_TYPE_V \
         LLM_CACHE_RAM LLM_CACHE_DISK LLM_UBATCH LLM_BIAS LLM_SPEC LLM_DRAFT_TOKENS \
-        LLM_SPARSE_ATTN LLM_HOST LLM_PORT LLM_REASONING LLM_REASONING_BUDGET LLM_EXTRA_ARGS
+        LLM_SPARSE_ATTN LLM_VISION LLM_MMPROJ LLM_HOST LLM_PORT LLM_REASONING \
+        LLM_REASONING_BUDGET LLM_EXTRA_ARGS
 }
 
 resolve_engine() {
@@ -312,22 +323,48 @@ cmd_serve() {
 cmd_models() { llm_list_models; }
 
 cmd_pull() {
+    case "${1-}" in
+        -h|--help)
+            cat <<'PULL'
+llm pull REPO[:QUANT]   Download a GGUF set (shards, size and SHA-256 checked)
+llm pull SEARCH         Search HuggingFace and download the first match
+
+Options:
+    -q, --quant NAME    Quantization (default Q4_K_M)
+    --projector         Download the image projector instead of the model
+    --file NAME         Projector file in the repo (default mmproj-BF16.gguf)
+
+The projector is stored as mmproj-<repo>-<quant>.gguf so llm can tell which
+model it belongs to.
+PULL
+            return 0
+            ;;
+    esac
     if (( $# == 0 )) || [[ -z "${1-}" ]]; then
         log_error "No repository given."
         echo "  llm pull REPO[:QUANT]           e.g. unsloth/Qwen3-14B-GGUF:Q4_K_M" >&2
         echo "  llm pull SEARCH                 searches HuggingFace for a GGUF repo" >&2
+        echo "  llm pull REPO --projector       downloads the image projector" >&2
         exit 2
     fi
     local spec="$1"
     shift || true
     local quant="Q4_K_M"
+    local projector=0
+    local projector_file="mmproj-BF16.gguf"
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --quant|-q) option_value "$1" "${2-}"; quant="$2"; shift 2 ;;
+            --projector) projector=1; shift ;;
+            --file) option_value "$1" "${2-}"; projector_file="$2"; projector=1; shift 2 ;;
             *) log_error "Unknown pull option: $1"; exit 2 ;;
         esac
     done
-    download_model "$spec" "$quant"
+    if (( projector )); then
+        download_projector "$spec" "$projector_file"
+    else
+        download_model "$spec" "$quant"
+    fi
 }
 
 # cmd_build - translate engine selection into build.sh arguments.

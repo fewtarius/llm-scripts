@@ -28,6 +28,10 @@
 # gufo Laguna attention
 #LLM_SPARSE_ATTN=auto
 
+# Vision
+#LLM_VISION=auto
+#LLM_MMPROJ=
+
 # Performance escape hatches
 #LLM_SKIP_GPU_PERF=1
 #LLM_SKIP_UNIFIED_HEAP=1

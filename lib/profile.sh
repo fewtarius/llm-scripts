@@ -27,6 +27,7 @@ profile_reset() {
     PROFILE_SPEC="off"
     PROFILE_DRAFT_MODEL=""
     PROFILE_DRAFT_TOKENS=""
+    PROFILE_MMPROJ=""
     PROFILE_SPARSE_ATTN="auto"
     PROFILE_CACHE_RAM=""
     PROFILE_CACHE_DISK=""
@@ -81,6 +82,7 @@ profile_emit_json() {
     _json_str speculative "$PROFILE_SPEC"; printf ','
     _json_str draft_model "$PROFILE_DRAFT_MODEL"; printf ','
     _json_str draft_tokens "$PROFILE_DRAFT_TOKENS"; printf ','
+    _json_str mmproj "$PROFILE_MMPROJ"; printf ','
     _json_str sparse_attn "$PROFILE_SPARSE_ATTN"; printf ','
     _json_str cache_ram "$PROFILE_CACHE_RAM"; printf ','
     _json_str cache_disk "$PROFILE_CACHE_DISK"; printf ','
@@ -104,6 +106,11 @@ profile_emit_text() {
     printf '%-22s %s\n' "Speculative:" "$PROFILE_SPEC"
     [[ -n "$PROFILE_DRAFT_MODEL" ]] && printf '%-22s %s\n' "Draft model:" "$(basename "$PROFILE_DRAFT_MODEL")"
     [[ -n "$PROFILE_DRAFT_TOKENS" ]] && printf '%-22s %s\n' "Draft tokens:" "$PROFILE_DRAFT_TOKENS"
+    if [[ -n "$PROFILE_MMPROJ" ]]; then
+        printf '%-22s %s\n' "Vision:" "on ($(basename "$PROFILE_MMPROJ"))"
+    else
+        printf '%-22s %s\n' "Vision:" "off"
+    fi
     printf '%-22s %s\n' "Sparse attention:" "$PROFILE_SPARSE_ATTN"
     [[ -n "$PROFILE_CACHE_RAM" ]] && printf '%-22s %s\n' "Cache RAM:" "$PROFILE_CACHE_RAM"
     [[ -n "$PROFILE_CACHE_DISK" ]] && printf '%-22s %s\n' "Cache disk:" "$PROFILE_CACHE_DISK"
@@ -169,6 +176,7 @@ llm_save_pin() {
             echo "LLM_KV_CACHE=$PROFILE_KV_CACHE"
         fi
         echo "LLM_SPEC=$PROFILE_SPEC"
+        [[ -n "$PROFILE_MMPROJ" ]] && echo "LLM_MMPROJ=$PROFILE_MMPROJ"
         [[ -n "$PROFILE_DRAFT_TOKENS" ]] && echo "LLM_DRAFT_TOKENS=$PROFILE_DRAFT_TOKENS"
         echo "LLM_BIAS=$PROFILE_BIAS"
         [[ "$PROFILE_SPARSE_ATTN" != "n/a" ]] && echo "LLM_SPARSE_ATTN=$PROFILE_SPARSE_ATTN"

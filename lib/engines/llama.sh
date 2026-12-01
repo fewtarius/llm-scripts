@@ -96,6 +96,14 @@ engine_solve_llama() {
     PROFILE_SESSIONS="${LLM_SESSIONS:-1}"
     PROFILE_BIAS="${LLM_BIAS:-context}"
     PROFILE_SPARSE_ATTN="n/a"
+    PROFILE_MMPROJ=""
+    local mmproj vision_rc=0
+    if mmproj=$(llm_resolve_projector "$model"); then
+        PROFILE_MMPROJ="$mmproj"
+    else
+        vision_rc=$?
+        (( vision_rc == 2 )) && return 1
+    fi
     if [[ -n "${LLM_SPARSE_ATTN:-}" && "${LLM_SPARSE_ATTN}" != "auto" && "${LLM_SPARSE_ATTN}" != "off" ]]; then
         log_warn "llama.cpp has no sparse-attention switch; ignoring --sparse-attn ${LLM_SPARSE_ATTN}"
     fi
@@ -112,6 +120,11 @@ engine_solve_llama() {
     [[ -n "$prof_mtp" ]] && is_mtp=true
 
     GPU_BUDGET_BYTES=$(_llama_gpu_budget_bytes)
+    # The projector occupies GPU memory for the whole run, so the solver must
+    # not plan that memory for weights.
+    if [[ -n "$PROFILE_MMPROJ" ]]; then
+        GPU_BUDGET_BYTES=$(( GPU_BUDGET_BYTES - $(stat -c %s "$PROFILE_MMPROJ" 2>/dev/null || stat -f %z "$PROFILE_MMPROJ" 2>/dev/null || echo 0) ))
+    fi
     SOLVER_GPU_BUDGET_BYTES="$GPU_BUDGET_BYTES"
     OVERRIDE_N_PARALLEL="$PROFILE_SESSIONS"
     export GPU_BUDGET_BYTES SOLVER_GPU_BUDGET_BYTES OVERRIDE_N_PARALLEL
@@ -206,8 +219,11 @@ engine_render_llama() {
     PROFILE_ARGS+=(--load-mode "${SOLVER_LOAD_MODE:-auto}")
     PROFILE_ARGS+=(--flash-attn "${LLM_FLASH_ATTN:-auto}")
     PROFILE_ARGS+=(--lazy-mode "${LLM_LAZY_MODE:-auto}")
-    [[ -z "${LLM_MMPROJ:-}" ]] && PROFILE_ARGS+=(--no-mmproj)
-    [[ -n "${LLM_MMPROJ:-}" ]] && PROFILE_ARGS+=(--mmproj "$LLM_MMPROJ")
+    if [[ -n "$PROFILE_MMPROJ" ]]; then
+        PROFILE_ARGS+=(--mmproj "$PROFILE_MMPROJ")
+    else
+        PROFILE_ARGS+=(--no-mmproj)
+    fi
 
     PROFILE_ARGS+=(--temp "${LLM_TEMP:-1.0}" --top-p "${LLM_TOP_P:-0.95}" --top-k "${LLM_TOP_K:-20}" --min-p "${LLM_MIN_P:-0.00}")
     PROFILE_ARGS+=(--repeat-penalty "${LLM_REPEAT_PENALTY:-1.0}" --presence-penalty "${LLM_PRESENCE_PENALTY:-0.0}")

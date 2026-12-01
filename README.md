@@ -33,7 +33,7 @@ Point at a shared model store with `LLM_MODEL_DIR` or `~/.config/llm-scripts/con
 | `llm serve MODEL` | Solve a profile and run the server in the foreground |
 | `llm profile MODEL [--json]` | Show the resolved profile and exact command |
 | `llm models` | List models, first shard only, drafters excluded |
-| `llm pull REPO[:QUANT]` | Download from HuggingFace with shard and checksum verification |
+| `llm pull REPO[:QUANT] [--projector]` | Download from HuggingFace with shard and checksum verification |
 | `llm build [--engine llama.cpp\|gufo\|all]` | Build llama.cpp and/or gufo; `--backend` selects Vulkan/ROCm/both/Metal |
 | `llm doctor` | Detection, build state, driver state, model count |
 | `llm tune [GB]` | Configure GTT kernel parameters |
@@ -80,6 +80,29 @@ the solver, and the family environment variable is applied by the adapter.
 | `--spec dflash2` | `--speculative dflash2 --dflash-model ...` | `--spec-type draft-dflash -md ...` |
 | `--cache-ram off` | `--cache-ram-bytes off` | `--cache-ram 0` |
 | `--backend rocm` | HIP library path | `build/llama-rocm` |
+| `--vision` | `--mmproj PATH` (Qwen 27B/Flash-Next) | `--mmproj PATH` |
+
+## Vision
+
+A model that reads images needs its projector (an `mmproj` GGUF) beside it.
+Name the file for the model it belongs to:
+
+```bash
+./llm pull unsloth/Qwen3.8-Flash-Next-GGUF --projector
+# writes models/mmproj-Qwen3.8-Flash-Next-BF16.gguf
+./llm serve --model Qwen3.8-Flash-Next-UD-Q4_K_XL
+```
+
+`llm` finds `mmproj-<model>-BF16.gguf` beside the model and passes it to the
+engine. The generic upstream name `mmproj-BF16.gguf` works only when one
+vision model lives in the directory, because the engines load a mismatched
+projector without complaint.
+
+`--vision` makes a projector mandatory, `--no-vision` leaves it out, and
+`--mmproj PATH` selects a file explicitly. Gufo supports images for the Qwen
+3.8 27B and Flash-Next families; llama.cpp decides from the projector itself.
+Gufo also loads a generic `mmproj-BF16.gguf` beside the model on its own, so
+`--no-vision` reports that case instead of pretending to disable it.
 
 ## Configuration
 
