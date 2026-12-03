@@ -65,8 +65,8 @@ Now:
   --host 0.0.0.0 --port 9090 --sessions 1 --kv-cache q8_0
 ```
 
-The drafter is discovered from the model name, the draft count comes from
-the solver, and the family environment variable is applied by the adapter.
+The drafter is discovered from the model name, gufo takes the draft count
+from the model, and the family environment variable is applied by the adapter.
 `bin/gufo` and `bin/llama-server` are generated wrappers for direct use.
 
 ## Mapping
@@ -75,7 +75,7 @@ the solver, and the family environment variable is applied by the adapter.
 |---|---|---|
 | `--kv-cache q8_0` | `LAGUNA_KV_CACHE_TYPE` / `QWEN_KV_CACHE_TYPE` / `INKLING_KV_CACHE_TYPE` | `--cache-type-k/v q8_0` |
 | `--sparse-attn auto` | `LAGUNA_SPARSE_ATTN=1` (Laguna) | not supported |
-| `--draft-tokens 2` | `-d 2` | `--spec-draft-n-max 2` |
+| `--draft-tokens 2` | rejected: the model declares it | `--spec-draft-n-max 2` |
 | `--sessions 2` | `--sessions 2` | `-np 2` |
 | `--spec dflash2` | `--speculative dflash2 --dflash-model ...` | `--spec-type draft-dflash -md ...` |
 | `--spec dspark` | `--speculative dspark --dspark-model ...` | `--spec-type draft-dspark -md ...` |

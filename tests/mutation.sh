@@ -73,8 +73,8 @@ mutate "drafter discovery stops searching MTP/" lib/models.sh \
   ./tests/lib.sh
 
 mutate "gufo passes a sentinel instead of the draft model" lib/engines/gufo.sh \
-  'PROFILE_ARGS+=(--speculative mtp --mtp-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")' \
-  'PROFILE_ARGS+=(--speculative mtp --mtp-model embedded -d "$PROFILE_DRAFT_TOKENS")' \
+  'PROFILE_ARGS+=(--speculative mtp --mtp-model "$PROFILE_DRAFT_MODEL")' \
+  'PROFILE_ARGS+=(--speculative mtp --mtp-model embedded)' \
   ./tests/engine-render.sh
 
 mutate "gufo bias=context no longer drops the draft" solver/gufo.sh \
@@ -120,8 +120,13 @@ mutate "gufo keeps an explicit q8_0 on a family with no switch" solver/gufo.sh \
   ./tests/engine-render.sh
 
 mutate "gufo renders dspark behind the dflash flag" lib/engines/gufo.sh \
-  'PROFILE_ARGS+=(--speculative dspark --dspark-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")' \
-  'PROFILE_ARGS+=(--speculative dspark --dflash-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")' \
+  'PROFILE_ARGS+=(--speculative dspark --dspark-model "$PROFILE_DRAFT_MODEL")' \
+  'PROFILE_ARGS+=(--speculative dspark --dflash-model "$PROFILE_DRAFT_MODEL")' \
+  ./tests/engine-render.sh
+
+mutate "gufo passes the draft count gufo ignores" lib/engines/gufo.sh \
+  'PROFILE_ARGS+=(--speculative dspark --dspark-model "$PROFILE_DRAFT_MODEL")' \
+  'PROFILE_ARGS+=(--speculative dspark --dspark-model "$PROFILE_DRAFT_MODEL" -d 7)' \
   ./tests/engine-render.sh
 
 mutate "llama kv flag renamed" lib/engines/llama.sh \

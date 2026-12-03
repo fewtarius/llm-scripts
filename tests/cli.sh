@@ -242,6 +242,7 @@ reject "rejects an unknown backend" "backend must be one of" profile M --backend
 reject "rejects an unknown engine" "Unknown engine" profile M --engine banana
 reject "rejects gufo kv types it cannot run" "kv cache .gufo." profile --engine gufo M --kv-cache q4_k
 reject "rejects GPU layers on gufo" "GPU layers do not apply" profile --engine gufo M --ngl 99
+reject "rejects a draft count on gufo" "model-declared on gufo" profile --engine gufo M --draft-tokens 5
 reject "rejects sparse attention on llama.cpp" "sparse attention" profile --engine llama.cpp M --sparse-attn on
 reject "rejects a missing projector file" "projector not found" profile M --mmproj "$SANDBOX/nope.gguf"
 

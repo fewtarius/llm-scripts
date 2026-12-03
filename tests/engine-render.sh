@@ -81,9 +81,9 @@ engine_solve_gufo "$LAGUNA" || true
 engine_render_gufo || true
 
 [[ "$PROFILE_SPEC" == "dflash2" ]]; check "gufo: finds the DFlash drafter" $?
-[[ "$PROFILE_DRAFT_TOKENS" == "2" ]]; check "gufo: Laguna draft count is 2" $?
+[[ -z "$PROFILE_DRAFT_TOKENS" ]]; check "gufo: publishes no draft count of its own" $?
 argv_has "--dflash-model"; check "gufo: renders --dflash-model" $?
-argv_pair "-d" "2"; check "gufo: renders -d 2" $?
+! argv_has "-d"; check "gufo: does not pass the draft count gufo ignores" $?
 engine_env_gufo
 [[ "${LAGUNA_KV_CACHE_TYPE:-}" == "q8_0" ]]; check "gufo: --kv-cache q8_0 sets LAGUNA_KV_CACHE_TYPE" $?
 [[ "${LAGUNA_SPARSE_ATTN:-}" == "1" ]]; check "gufo: sparse attention is on by default for Laguna" $?
@@ -257,12 +257,11 @@ LLM_BIAS=mtp
 profile_reset
 engine_solve_gufo "$INKLING" || true
 [[ "$PROFILE_SPEC" == "dspark" ]]; check "gufo: finds the DSpark drafter for Inkling 2" $?
-[[ "$PROFILE_DRAFT_TOKENS" == "7" ]]; check "gufo: Inkling 2 draft count is 7" $?
 engine_render_gufo || true
 argv_pair "--dspark-model" "$INKLING_DRAFTER"
 check "gufo: renders --dspark-model for Inkling 2" $?
 argv_pair "--speculative" "dspark"; check "gufo: renders --speculative dspark" $?
-argv_pair "-d" "7"; check "gufo: renders the Inkling 2 draft count" $?
+! argv_has "-d"; check "gufo: leaves the draft count to the model" $?
 
 # Inkling 2 has an image path, so a discovered projector reaches the engine
 # instead of being rejected.

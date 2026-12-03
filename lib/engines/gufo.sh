@@ -103,7 +103,10 @@ engine_solve_gufo() {
     PROFILE_KV_CACHE="$SOLVER_GUFO_KV_CACHE"
     PROFILE_SPEC="$SOLVER_GUFO_SPEC"
     PROFILE_DRAFT_MODEL="$SOLVER_GUFO_DRAFT_MODEL"
-    PROFILE_DRAFT_TOKENS="$SOLVER_GUFO_DRAFT_TOKENS"
+    # gufo takes the draft count from the model's speculative defaults and
+    # ignores --draft-tokens, so the profile states nothing it does not set.
+    PROFILE_DRAFT_TOKENS=""
+    [[ "$PROFILE_SPEC" != "off" ]] && SOLVER_GUFO_REASONS+=("draft count: model-declared")
     PROFILE_SPARSE_ATTN="$SOLVER_GUFO_SPARSE"
     PROFILE_CACHE_RAM="${LLM_CACHE_RAM:-}"
     PROFILE_CACHE_DISK="${LLM_CACHE_DISK:-}"
@@ -158,21 +161,21 @@ engine_render_gufo() {
                 log_error "no DFlash drafter for $(basename "$PROFILE_MODEL"); use --spec off"
                 return 1
             fi
-            PROFILE_ARGS+=(--speculative dflash2 --dflash-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")
+            PROFILE_ARGS+=(--speculative dflash2 --dflash-model "$PROFILE_DRAFT_MODEL")
             ;;
         dspark)
             if [[ -z "$PROFILE_DRAFT_MODEL" ]]; then
                 log_error "no DSpark drafter for $(basename "$PROFILE_MODEL"); use --spec off"
                 return 1
             fi
-            PROFILE_ARGS+=(--speculative dspark --dspark-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")
+            PROFILE_ARGS+=(--speculative dspark --dspark-model "$PROFILE_DRAFT_MODEL")
             ;;
         mtp)
             if [[ -z "$PROFILE_DRAFT_MODEL" ]]; then
                 log_error "no MTP head for $(basename "$PROFILE_MODEL"); install one or use --spec off"
                 return 1
             fi
-            PROFILE_ARGS+=(--speculative mtp --mtp-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")
+            PROFILE_ARGS+=(--speculative mtp --mtp-model "$PROFILE_DRAFT_MODEL")
             ;;
     esac
 

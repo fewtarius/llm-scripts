@@ -110,6 +110,9 @@ validate_settings() {
         if [[ -n "${LLM_NGL:-}" ]]; then
             _invalid "GPU layers do not apply to gufo"
         fi
+        if [[ -n "${LLM_DRAFT_TOKENS:-}" ]]; then
+            _invalid "the draft count is model-declared on gufo; drop --draft-tokens"
+        fi
     else
         local t
         if [[ -n "${LLM_KV_CACHE:-}" ]]; then

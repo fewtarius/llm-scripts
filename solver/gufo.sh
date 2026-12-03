@@ -191,10 +191,6 @@ solve_gufo_config() {
 
     _gufo_solve_spec "$model"
 
-    local draft_default=7
-    [[ "$SOLVER_GUFO_FAMILY" == "laguna" ]] && draft_default=2
-    SOLVER_GUFO_DRAFT_TOKENS="${LLM_DRAFT_TOKENS:-$draft_default}"
-
     # A bias supplies the default for the dimensions it steers. An explicit
     # --kv-cache or --ctx outranks it: the narrower request wins.
     local bias="${LLM_BIAS:-context}"

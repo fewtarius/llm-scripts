@@ -69,7 +69,7 @@ ${YELLOW}Memory and context:${NC}
 
 ${YELLOW}Speculative:${NC}
     --spec MODE          off, auto, dflash2, mtp, dspark
-    --draft-tokens N     Draft tokens per step
+    --draft-tokens N     Draft tokens per step (llama.cpp; gufo takes it from the model)
 
 ${YELLOW}Attention:${NC}
     --sparse-attn MODE   auto, on, off (gufo Laguna)
