@@ -50,22 +50,25 @@ _gufo_drafter_usable() {
     return 1
 }
 
-# KV precision a bias selects, unless the user already chose one. Only the
-# families whose extension reads a cache-type variable take q8_0: Laguna,
-# the Qwen family and Inkling 2. Qwen3.8 Flash-Next and DeepSeek keep their
-# K/V rows in fp16 with no switch, so selecting q8_0 for them would describe
-# a format the engine never applies.
+# Only these families' extensions read a cache-type variable. Qwen3.8
+# Flash-Next and DeepSeek keep their K/V rows in fp16 with no switch, so a
+# q8_0 request there would describe a format the engine never applies.
+_gufo_has_kv_switch() {
+    case "$SOLVER_GUFO_FAMILY" in
+        laguna|qwen|inkling2) return 0 ;;
+    esac
+    return 1
+}
+
+# KV precision a bias selects, unless the user already chose one.
 _gufo_bias_kv() {
     local want="$1" bias="$2" explicit="${3:-0}"
     (( explicit )) && return 0
     if [[ "$want" == "q8_0" ]]; then
-        case "$SOLVER_GUFO_FAMILY" in
-            laguna|qwen|inkling2) ;;
-            *)
-                SOLVER_GUFO_REASONS+=("q8_0 KV unavailable for family $SOLVER_GUFO_FAMILY; f16 (bias=$bias)")
-                return 0
-                ;;
-        esac
+        if ! _gufo_has_kv_switch; then
+            SOLVER_GUFO_REASONS+=("q8_0 KV unavailable for family $SOLVER_GUFO_FAMILY; f16 (bias=$bias)")
+            return 0
+        fi
     fi
     SOLVER_GUFO_KV_CACHE="$want"
     [[ "$want" == "q8_0" ]] && SOLVER_GUFO_REASONS+=("KV cache q8_0 (bias=$bias)")
@@ -224,6 +227,15 @@ solve_gufo_config() {
             # Balanced: keep the drafter and the engine's f16 cache.
             ;;
     esac
+
+    # An explicit --kv-cache reaches the profile even where the bias does not
+    # touch it (the mtp bias), so the family's capability is checked once more
+    # against whatever the request ended up being. The profile must describe
+    # the format the engine will run, not the one that was asked for.
+    if [[ "$SOLVER_GUFO_KV_CACHE" != "f16" ]] && ! _gufo_has_kv_switch; then
+        SOLVER_GUFO_REASONS+=("KV cache $SOLVER_GUFO_KV_CACHE unavailable for family $SOLVER_GUFO_FAMILY; f16")
+        SOLVER_GUFO_KV_CACHE="f16"
+    fi
 
     # Block-sparse attention is the prefill lever for a long context, so a
     # profile that buys context keeps it: with the whole document as the

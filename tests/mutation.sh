@@ -111,7 +111,12 @@ mutate "gufo claims a cache switch for flash-next again" lib/engines/gufo.sh \
 
 mutate "gufo stops detecting inkling2 from its metadata" solver/gufo.sh \
   '            inkling2.*|inkling2_loop.*) SOLVER_GUFO_FAMILY="inkling2"; return 0 ;;' \
-  '            inkling2X.*|inkling2_loop.*) SOLVER_GUFO_FAMILY="inkling2"; return 0 ;;' \
+  '            inkling2a.*|inkling2b.*) SOLVER_GUFO_FAMILY="inkling2"; return 0 ;;' \
+  ./tests/engine-render.sh
+
+mutate "gufo keeps an explicit q8_0 on a family with no switch" solver/gufo.sh \
+  '    if [[ "$SOLVER_GUFO_KV_CACHE" != "f16" ]] && ! _gufo_has_kv_switch; then' \
+  '    if false; then' \
   ./tests/engine-render.sh
 
 mutate "gufo renders dspark behind the dflash flag" lib/engines/gufo.sh \

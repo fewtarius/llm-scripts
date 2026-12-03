@@ -201,6 +201,22 @@ engine_env_gufo
 [[ -z "${QWEN_KV_CACHE_TYPE:-}" ]]
 check "gufo: flash-next exports no QWEN_KV_CACHE_TYPE" $?
 
+# An explicit --kv-cache is not a capability. The profile records f16 for a
+# family with no switch, and the adapter stays silent about the Qwen variable
+# even when it is handed a q8_0 profile directly.
+LLM_BIAS=mtp LLM_KV_CACHE=q8_0
+profile_reset
+engine_solve_gufo "$FLASHNEXT" || true
+[[ "$PROFILE_KV_CACHE" == "f16" ]]
+check "gufo: an explicit q8_0 does not claim a flash-next switch" $?
+SOLVER_GUFO_FAMILY=qwen-flash-next
+PROFILE_FAMILY=qwen-flash-next
+PROFILE_KV_CACHE=q8_0
+PROFILE_ENV=()
+engine_env_gufo 2>/dev/null
+[[ -z "${QWEN_KV_CACHE_TYPE:-}" ]]
+check "gufo: the adapter never exports QWEN_KV_CACHE_TYPE for flash-next" $?
+
 # Inkling 2. The family is read from metadata, not from the file name, and the
 # extension reads INKLING_KV_CACHE_TYPE the way Qwen reads its own.
 INKLING="$SANDBOX/models/Inkling-2-Mini-UD-Q4_K_XL.gguf"
