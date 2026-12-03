@@ -23,14 +23,16 @@ _gufo_detect_family() {
     gguf_read_meta "$model" || SOLVER_GGUF=()
     for key in "${!SOLVER_GGUF[@]}"; do
         case "$key" in
-            laguna.*)    SOLVER_GUFO_FAMILY="laguna"; return 0 ;;
-            deepseek2.*) SOLVER_GUFO_FAMILY="deepseek"; return 0 ;;
+            laguna.*)                  SOLVER_GUFO_FAMILY="laguna"; return 0 ;;
+            deepseek2.*)               SOLVER_GUFO_FAMILY="deepseek"; return 0 ;;
+            inkling2.*|inkling2_loop.*) SOLVER_GUFO_FAMILY="inkling2"; return 0 ;;
         esac
     done
     name="${model,,}"
     case "$name" in
         *laguna*)     SOLVER_GUFO_FAMILY="laguna" ;;
         *deepseek*)   SOLVER_GUFO_FAMILY="deepseek" ;;
+        *inkling*)    SOLVER_GUFO_FAMILY="inkling2" ;;
         *flash-next*) SOLVER_GUFO_FAMILY="qwen-flash-next" ;;
         *qwen*)       SOLVER_GUFO_FAMILY="qwen" ;;
         *glm*)        SOLVER_GUFO_FAMILY="glm" ;;
@@ -49,14 +51,16 @@ _gufo_drafter_usable() {
 }
 
 # KV precision a bias selects, unless the user already chose one. Only the
-# families whose extension has a cache switch take q8_0; the rest run f16 and
-# would otherwise log "no KV-cache switch" on every request.
+# families whose extension reads a cache-type variable take q8_0: Laguna,
+# the Qwen family and Inkling 2. Qwen3.8 Flash-Next and DeepSeek keep their
+# K/V rows in fp16 with no switch, so selecting q8_0 for them would describe
+# a format the engine never applies.
 _gufo_bias_kv() {
     local want="$1" bias="$2" explicit="${3:-0}"
     (( explicit )) && return 0
     if [[ "$want" == "q8_0" ]]; then
         case "$SOLVER_GUFO_FAMILY" in
-            laguna|qwen|qwen-flash-next) ;;
+            laguna|qwen|inkling2) ;;
             *)
                 SOLVER_GUFO_REASONS+=("q8_0 KV unavailable for family $SOLVER_GUFO_FAMILY; f16 (bias=$bias)")
                 return 0
@@ -91,6 +95,16 @@ _gufo_solve_spec() {
 
     local draft
     case "$SOLVER_GUFO_FAMILY" in
+        inkling2)
+            if draft=$(llm_find_sidecar "$model" dspark); then
+                SOLVER_GUFO_SPEC="dspark"
+                SOLVER_GUFO_DRAFT_MODEL="$draft"
+                SOLVER_GUFO_DRAFT_KIND="dspark"
+                SOLVER_GUFO_REASONS+=("DSpark drafter: $(basename "$draft")")
+            else
+                SOLVER_GUFO_REASONS+=("no DSpark drafter found; plain decode")
+            fi
+            ;;
         deepseek)
             if draft=$(llm_find_sidecar "$model" dspark); then
                 SOLVER_GUFO_SPEC="dspark"

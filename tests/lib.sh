@@ -235,6 +235,18 @@ eq "gufo adapter maps kv and sparse on its own" "$smoke" "q8_0 1"
 
 smoke=$(bash -c "
     set -u
+    source '$LLM_ROOT/lib/engines/gufo.sh'
+    SOLVER_GUFO_FAMILY=inkling2
+    PROFILE_KV_CACHE=q8_0
+    PROFILE_ENV=()
+    LLM_SKIP_UNIFIED_HEAP=1 LLM_SKIP_GPU_PERF=1
+    engine_env_gufo >/dev/null 2>&1
+    printf '%s' \"\${INKLING_KV_CACHE_TYPE:-none}\"
+" 2>/dev/null)
+eq "gufo adapter maps the inkling kv switch on its own" "$smoke" "q8_0"
+
+smoke=$(bash -c "
+    set -u
     source '$LLM_ROOT/lib/engines/llama.sh'
     printf '%s' \"\$(llama_resolve_backend 2>/dev/null || echo none)\"
 " 2>/dev/null)

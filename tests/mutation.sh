@@ -94,6 +94,31 @@ mutate "gufo ignores an explicit --kv-cache over the bias" solver/gufo.sh \
   '    explicit=0' \
   ./tests/engine-render.sh
 
+mutate "gufo inkling kv env carries the wrong value" lib/engines/gufo.sh \
+  'export INKLING_KV_CACHE_TYPE=q8_0' \
+  'export INKLING_KV_CACHE_TYPE=f16' \
+  ./tests/engine-render.sh
+
+mutate "gufo drops inkling from the families with a cache switch" solver/gufo.sh \
+  '            laguna|qwen|inkling2) ;;' \
+  '            laguna|qwen) ;;' \
+  ./tests/engine-render.sh
+
+mutate "gufo claims a cache switch for flash-next again" lib/engines/gufo.sh \
+  '        qwen)' \
+  '        qwen|qwen-flash-next)' \
+  ./tests/engine-render.sh
+
+mutate "gufo stops detecting inkling2 from its metadata" solver/gufo.sh \
+  '            inkling2.*|inkling2_loop.*) SOLVER_GUFO_FAMILY="inkling2"; return 0 ;;' \
+  '            inkling2X.*|inkling2_loop.*) SOLVER_GUFO_FAMILY="inkling2"; return 0 ;;' \
+  ./tests/engine-render.sh
+
+mutate "gufo renders dspark behind the dflash flag" lib/engines/gufo.sh \
+  'PROFILE_ARGS+=(--speculative dspark --dspark-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")' \
+  'PROFILE_ARGS+=(--speculative dspark --dflash-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")' \
+  ./tests/engine-render.sh
+
 mutate "llama kv flag renamed" lib/engines/llama.sh \
   'PROFILE_ARGS+=(--cache-type-k "${SOLVER_K_TYPE}" --cache-type-v "${SOLVER_V_TYPE}")' \
   'PROFILE_ARGS+=(--cache-type-k "${SOLVER_K_TYPE}")' \

@@ -355,12 +355,15 @@ keeps 53.1% of its F16 bytes for about -3.7% prefill and decode (see the
 engine's `docs/internal/models/laguna/KV-Q8.md`). That is the trade the bias
 is making. Families with no cache switch (`deepseek`, `glm`, `flint`) stay on
 f16 and say so in the reason list rather than requesting a format gufo cannot
-run.
+run. Qwen3.8 Flash-Next is in that group: its extension keeps the K/V rows in
+fp16 and reads no cache variable, so only the Qwen family proper takes the
+switch.
 
 KV translation happens in `lib/engines/gufo.sh`:
 
 - Laguna: `LAGUNA_KV_CACHE_TYPE=q8_0` when `--kv-cache q8_0`
-- Qwen families: `QWEN_KV_CACHE_TYPE=q8_0`
+- Qwen (Qwen3.6, Qwen3.8-27B): `QWEN_KV_CACHE_TYPE=q8_0`
+- Inkling 2: `INKLING_KV_CACHE_TYPE=q8_0`
 - Other families: gufo has no switch; the request is reported and ignored
 
 Sparse attention maps to `LAGUNA_SPARSE_ATTN=1` and is Laguna-only. Every
@@ -374,4 +377,17 @@ uses) and `disable/`. A patched `-gufo.gguf` copy is preferred, and
 the server is started. A checkpoint that carries its own nextn block
 (`nextn_predict_layers > 0`) drafts from its own file: `--mtp-model` points
 at the model, because gufo opens that argument as a GGUF.
+
+Two families draft with DSpark (`--speculative dspark --dspark-model`):
+DeepSeek and Inkling 2. Inkling 2's drafter is the `dspark-*.gguf` sidecar the
+upstream release ships next to the model, and its block is up to seven tokens,
+so it takes the default draft count. Its sidecar carries
+`general.architecture=dflash`, which is why family detection reads the model's
+own keys and never the sidecar's, and why the drafter is not passed to
+`gguf_validate.py` - the `dflash` validator checks the Qwen drafter's metadata,
+not the Inkling tensor layout.
+
+Vision is available for the families whose extension loads a projector:
+Qwen and Qwen3.8 Flash-Next, plus Inkling 2. A discovered `mmproj-` file on
+any other family is an error rather than a silently ignored argument.
 <!-- Documentation license: CC-BY-NC-SA-4.0. Source code: GPL-3.0-or-later. -->

@@ -99,6 +99,14 @@ precision, and the sparse-attention switch. Bias is applied here: `context`
 drops the draft, `quality` pins f16 and drops the draft, `speed` sets 64K,
 f16, and sparse off.
 
+Family detection reads the model's own GGUF keys (`laguna.*`, `deepseek2.*`,
+`inkling2.*` / `inkling2_loop.*`) and falls back to the file name. Never read
+it from a sidecar: Inkling 2's `dspark-*.gguf` declares
+`general.architecture=dflash`, the same architecture name the Qwen drafter
+uses. Only families whose extension reads a cache variable may report q8_0
+(`laguna`, `qwen`, `inkling2`); Qwen3.8 Flash-Next keeps fp16 K/V rows with no
+switch, so it must not claim one.
+
 Bias is a real option on both engines. It was a dead reference in the old
 tree; `tests/engine-render.sh` now asserts it.
 

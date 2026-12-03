@@ -4,8 +4,9 @@
 # gufo engine adapter.
 #
 # gufo exposes some performance knobs through family environment variables
-# (LAGUNA_KV_CACHE_TYPE, QWEN_KV_CACHE_TYPE, LAGUNA_SPARSE_ATTN) and the rest
-# through serve flags. This adapter is the only place that knows either.
+# (LAGUNA_KV_CACHE_TYPE, QWEN_KV_CACHE_TYPE, INKLING_KV_CACHE_TYPE,
+# LAGUNA_SPARSE_ATTN) and the rest through serve flags. This adapter is the
+# only place that knows either.
 
 [[ -n "${_LLM_ENGINE_GUFO_LOADED:-}" ]] && return 0
 _LLM_ENGINE_GUFO_LOADED=1
@@ -51,12 +52,20 @@ engine_env_gufo() {
                 PROFILE_ENV+=("LAGUNA_PREFILL_TILE=$LLM_PREFILL_TILE")
             fi
             ;;
-        qwen|qwen-flash-next)
+        qwen)
             if [[ "$PROFILE_KV_CACHE" == "q8_0" ]]; then
                 export QWEN_KV_CACHE_TYPE=q8_0
                 PROFILE_ENV+=("QWEN_KV_CACHE_TYPE=q8_0")
             else
                 unset QWEN_KV_CACHE_TYPE
+            fi
+            ;;
+        inkling2)
+            if [[ "$PROFILE_KV_CACHE" == "q8_0" ]]; then
+                export INKLING_KV_CACHE_TYPE=q8_0
+                PROFILE_ENV+=("INKLING_KV_CACHE_TYPE=q8_0")
+            else
+                unset INKLING_KV_CACHE_TYPE
             fi
             ;;
         *)
@@ -99,15 +108,15 @@ engine_solve_gufo() {
     PROFILE_CACHE_RAM="${LLM_CACHE_RAM:-}"
     PROFILE_CACHE_DISK="${LLM_CACHE_DISK:-}"
 
-    # gufo loads a Qwen vision projector and rejects an image request without
-    # one. Only the Qwen extension has an image path.
+    # gufo loads a vision projector and rejects an image request without one.
+    # The Qwen and Inkling 2 extensions have an image path; the rest do not.
     PROFILE_MMPROJ=""
     local mmproj vision_rc=0
     if mmproj=$(llm_resolve_projector "$model"); then
         case "$PROFILE_FAMILY" in
-            qwen|qwen-flash-next) PROFILE_MMPROJ="$mmproj" ;;
+            qwen|qwen-flash-next|inkling2) PROFILE_MMPROJ="$mmproj" ;;
             *)
-                log_error "gufo vision is available for Qwen families only; $PROFILE_FAMILY has no image path"
+                log_error "gufo vision is available for the Qwen and Inkling families only; $PROFILE_FAMILY has no image path"
                 return 1
                 ;;
         esac
@@ -145,9 +154,17 @@ engine_render_gufo() {
 
     case "$PROFILE_SPEC" in
         dflash2)
+            if [[ -z "$PROFILE_DRAFT_MODEL" ]]; then
+                log_error "no DFlash drafter for $(basename "$PROFILE_MODEL"); use --spec off"
+                return 1
+            fi
             PROFILE_ARGS+=(--speculative dflash2 --dflash-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")
             ;;
         dspark)
+            if [[ -z "$PROFILE_DRAFT_MODEL" ]]; then
+                log_error "no DSpark drafter for $(basename "$PROFILE_MODEL"); use --spec off"
+                return 1
+            fi
             PROFILE_ARGS+=(--speculative dspark --dspark-model "$PROFILE_DRAFT_MODEL" -d "$PROFILE_DRAFT_TOKENS")
             ;;
         mtp)

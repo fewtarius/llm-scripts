@@ -186,6 +186,79 @@ engine_solve_gufo "$FLASHNEXT" || true
 engine_render_gufo || true
 ! argv_has "--mmproj"; check "gufo: --no-vision renders no --mmproj" $?
 
+# Flash-Next stores its K/V rows in fp16 and has no cache switch, so a q8_0
+# request must resolve to f16 instead of rendering QWEN_KV_CACHE_TYPE that the
+# extension never reads.
+export FIXTURE_JSON='{"general.architecture":"qwen4exp","qwen4exp.block_count":48,"qwen4exp.nextn_predict_layers":0}'
+LLM_VISION=auto LLM_BIAS=context
+unset LLM_KV_CACHE
+profile_reset
+engine_solve_gufo "$FLASHNEXT" || true
+[[ "$PROFILE_FAMILY" == "qwen-flash-next" ]]; check "gufo: flash-next is its own family" $?
+[[ "$PROFILE_KV_CACHE" == "f16" ]]
+check "gufo: flash-next q8_0 KV falls back to f16" $?
+engine_env_gufo
+[[ -z "${QWEN_KV_CACHE_TYPE:-}" ]]
+check "gufo: flash-next exports no QWEN_KV_CACHE_TYPE" $?
+
+# Inkling 2. The family is read from metadata, not from the file name, and the
+# extension reads INKLING_KV_CACHE_TYPE the way Qwen reads its own.
+INKLING="$SANDBOX/models/Inkling-2-Mini-UD-Q4_K_XL.gguf"
+INKLING_DRAFTER="$SANDBOX/models/dspark-Inkling-2-Mini-Q8_0.gguf"
+: > "$INKLING"; : > "$INKLING_DRAFTER"
+export FIXTURE_JSON='{"general.architecture":"inkling2_loop","inkling2_loop.block_count":27}'
+LLM_SPARSE_ATTN=auto LLM_BIAS=context LLM_VISION=auto
+unset LLM_KV_CACHE LLM_MMPROJ
+profile_reset
+engine_solve_gufo "$INKLING" || true
+[[ "$PROFILE_FAMILY" == "inkling2" ]]; check "gufo: Inkling 2 is detected from its metadata" $?
+[[ "$PROFILE_KV_CACHE" == "q8_0" ]]; check "gufo: --bias context selects q8_0 KV for Inkling 2" $?
+engine_env_gufo
+[[ "${INKLING_KV_CACHE_TYPE:-}" == "q8_0" ]]
+check "gufo: --kv-cache q8_0 sets INKLING_KV_CACHE_TYPE" $?
+[[ "$PROFILE_SPARSE_ATTN" == "n/a" && -z "${LAGUNA_SPARSE_ATTN:-}" ]]
+check "gufo: Inkling 2 reports no sparse-attention switch" $?
+
+# Detection does not depend on the file name: the metadata is authoritative.
+UNNAMED="$SANDBOX/models/Mystery-27B-UD-Q4_K_XL.gguf"
+: > "$UNNAMED"
+profile_reset
+engine_solve_gufo "$UNNAMED" || true
+[[ "$PROFILE_FAMILY" == "inkling2" ]]
+check "gufo: inkling2_loop metadata is enough to name the family" $?
+
+# An explicit --kv-cache outranks the bias, and the env follows the profile.
+LLM_BIAS=quality LLM_KV_CACHE=q8_0
+profile_reset
+engine_solve_gufo "$INKLING" || true
+[[ "$PROFILE_KV_CACHE" == "q8_0" ]]; check "gufo: --kv-cache outranks the quality bias for Inkling 2" $?
+engine_env_gufo
+[[ "${INKLING_KV_CACHE_TYPE:-}" == "q8_0" ]]
+check "gufo: the explicit q8_0 reaches the engine for Inkling 2" $?
+
+unset LLM_KV_CACHE
+LLM_BIAS=mtp
+profile_reset
+engine_solve_gufo "$INKLING" || true
+[[ "$PROFILE_SPEC" == "dspark" ]]; check "gufo: finds the DSpark drafter for Inkling 2" $?
+[[ "$PROFILE_DRAFT_TOKENS" == "7" ]]; check "gufo: Inkling 2 draft count is 7" $?
+engine_render_gufo || true
+argv_pair "--dspark-model" "$INKLING_DRAFTER"
+check "gufo: renders --dspark-model for Inkling 2" $?
+argv_pair "--speculative" "dspark"; check "gufo: renders --speculative dspark" $?
+argv_pair "-d" "7"; check "gufo: renders the Inkling 2 draft count" $?
+
+# Inkling 2 has an image path, so a discovered projector reaches the engine
+# instead of being rejected.
+INKLING_PROJECTOR="$SANDBOX/models/mmproj-Inkling-2-Mini-BF16.gguf"
+: > "$INKLING_PROJECTOR"
+LLM_VISION=auto
+profile_reset
+engine_solve_gufo "$INKLING" || true
+engine_render_gufo || true
+argv_pair "--mmproj" "$INKLING_PROJECTOR"
+check "gufo: renders --mmproj for an Inkling 2 projector" $?
+
 # --------------------------------------------------------------- llama ------
 QWEN="$SANDBOX/models/Qwen3.6-Test-UD-Q4_K_XL.gguf"
 : > "$QWEN"

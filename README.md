@@ -73,14 +73,15 @@ the solver, and the family environment variable is applied by the adapter.
 
 | Intent | gufo | llama.cpp |
 |---|---|---|
-| `--kv-cache q8_0` | `LAGUNA_KV_CACHE_TYPE` / `QWEN_KV_CACHE_TYPE` | `--cache-type-k/v q8_0` |
+| `--kv-cache q8_0` | `LAGUNA_KV_CACHE_TYPE` / `QWEN_KV_CACHE_TYPE` / `INKLING_KV_CACHE_TYPE` | `--cache-type-k/v q8_0` |
 | `--sparse-attn auto` | `LAGUNA_SPARSE_ATTN=1` (Laguna) | not supported |
 | `--draft-tokens 2` | `-d 2` | `--spec-draft-n-max 2` |
 | `--sessions 2` | `--sessions 2` | `-np 2` |
 | `--spec dflash2` | `--speculative dflash2 --dflash-model ...` | `--spec-type draft-dflash -md ...` |
+| `--spec dspark` | `--speculative dspark --dspark-model ...` | `--spec-type draft-dspark -md ...` |
 | `--cache-ram off` | `--cache-ram-bytes off` | `--cache-ram 0` |
 | `--backend rocm` | HIP library path | `build/llama-rocm` |
-| `--vision` | `--mmproj PATH` (Qwen 27B/Flash-Next) | `--mmproj PATH` |
+| `--vision` | `--mmproj PATH` (Qwen and Inkling) | `--mmproj PATH` |
 
 ## Vision
 
@@ -100,9 +101,10 @@ projector without complaint.
 
 `--vision` makes a projector mandatory, `--no-vision` leaves it out, and
 `--mmproj PATH` selects a file explicitly. Gufo supports images for the Qwen
-3.8 27B and Flash-Next families; llama.cpp decides from the projector itself.
-Gufo also loads a generic `mmproj-BF16.gguf` beside the model on its own, so
-`--no-vision` reports that case instead of pretending to disable it.
+3.8 27B, Qwen3.8 Flash-Next and Inkling 2 families; llama.cpp decides from the
+projector itself. Gufo also loads a generic `mmproj-BF16.gguf` beside the model
+on its own, so `--no-vision` reports that case instead of pretending to disable
+it.
 
 ## Configuration
 
