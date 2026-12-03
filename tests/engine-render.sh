@@ -186,36 +186,44 @@ engine_solve_gufo "$FLASHNEXT" || true
 engine_render_gufo || true
 ! argv_has "--mmproj"; check "gufo: --no-vision renders no --mmproj" $?
 
-# Flash-Next stores its K/V rows in fp16 and has no cache switch, so a q8_0
-# request must resolve to f16 instead of rendering QWEN_KV_CACHE_TYPE that the
-# extension never reads.
+# Flash-Next is a second Qwen extension and reads the same QWEN_KV_CACHE_TYPE,
+# so the context bias buys the packed rows here the way it does for qwen.
 export FIXTURE_JSON='{"general.architecture":"qwen4exp","qwen4exp.block_count":48,"qwen4exp.nextn_predict_layers":0}'
 LLM_VISION=auto LLM_BIAS=context
 unset LLM_KV_CACHE
 profile_reset
 engine_solve_gufo "$FLASHNEXT" || true
 [[ "$PROFILE_FAMILY" == "qwen-flash-next" ]]; check "gufo: flash-next is its own family" $?
-[[ "$PROFILE_KV_CACHE" == "f16" ]]
-check "gufo: flash-next q8_0 KV falls back to f16" $?
+[[ "$PROFILE_KV_CACHE" == "q8_0" ]]
+check "gufo: flash-next --bias context selects q8_0 KV" $?
+unset QWEN_KV_CACHE_TYPE
+PROFILE_ENV=()
 engine_env_gufo
-[[ -z "${QWEN_KV_CACHE_TYPE:-}" ]]
-check "gufo: flash-next exports no QWEN_KV_CACHE_TYPE" $?
+[[ "${QWEN_KV_CACHE_TYPE:-}" == "q8_0" ]]
+check "gufo: flash-next exports QWEN_KV_CACHE_TYPE" $?
 
-# An explicit --kv-cache is not a capability. The profile records f16 for a
-# family with no switch, and the adapter stays silent about the Qwen variable
-# even when it is handed a q8_0 profile directly.
+# An explicit --kv-cache still reaches the engine, and the quality bias still
+# pins f16.
 LLM_BIAS=mtp LLM_KV_CACHE=q8_0
 profile_reset
 engine_solve_gufo "$FLASHNEXT" || true
+[[ "$PROFILE_KV_CACHE" == "q8_0" ]]
+check "gufo: an explicit q8_0 reaches the engine for flash-next" $?
+LLM_BIAS=quality
+unset LLM_KV_CACHE
+profile_reset
+engine_solve_gufo "$FLASHNEXT" || true
 [[ "$PROFILE_KV_CACHE" == "f16" ]]
-check "gufo: an explicit q8_0 does not claim a flash-next switch" $?
-SOLVER_GUFO_FAMILY=qwen-flash-next
-PROFILE_FAMILY=qwen-flash-next
-PROFILE_KV_CACHE=q8_0
-PROFILE_ENV=()
-engine_env_gufo 2>/dev/null
-[[ -z "${QWEN_KV_CACHE_TYPE:-}" ]]
-check "gufo: the adapter never exports QWEN_KV_CACHE_TYPE for flash-next" $?
+check "gufo: flash-next --bias quality pins f16 KV" $?
+
+# The same explicit request on a family that has no switch is reported and
+# dropped, even under a bias that leaves the cache alone.
+export FIXTURE_JSON='{"general.architecture":"deepseek2","deepseek2.block_count":61}'
+LLM_BIAS=mtp LLM_KV_CACHE=q8_0
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+[[ "$PROFILE_KV_CACHE" == "f16" ]]
+check "gufo: an explicit q8_0 falls back to f16 where the family has no switch" $?
 
 # Inkling 2. The family is read from metadata, not from the file name, and the
 # extension reads INKLING_KV_CACHE_TYPE the way Qwen reads its own.

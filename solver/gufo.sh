@@ -50,12 +50,16 @@ _gufo_drafter_usable() {
     return 1
 }
 
-# Only these families' extensions read a cache-type variable. Qwen3.8
-# Flash-Next and DeepSeek keep their K/V rows in fp16 with no switch, so a
-# q8_0 request there would describe a format the engine never applies.
+# Only these families' extensions read a cache-type variable. DeepSeek keeps
+# its K/V rows in fp16 with no switch, so a q8_0 request there would describe
+# a format the engine never applies. The two Qwen extensions share
+# QWEN_KV_CACHE_TYPE: the qwen plugin reads it for its own families and the
+# Flash-Next plugin reads it for gguf:qwen4exp.
 _gufo_has_kv_switch() {
     case "$SOLVER_GUFO_FAMILY" in
-        laguna|qwen|inkling2) return 0 ;;
+        # qwen-flash-next is a second Qwen extension and reads the same
+        # QWEN_KV_CACHE_TYPE the qwen one does.
+        laguna|qwen|qwen-flash-next|inkling2) return 0 ;;
     esac
     return 1
 }

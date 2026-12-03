@@ -355,14 +355,12 @@ keeps 53.1% of its F16 bytes for about -3.7% prefill and decode (see the
 engine's `docs/internal/models/laguna/KV-Q8.md`). That is the trade the bias
 is making. Families with no cache switch (`deepseek`, `glm`, `flint`) stay on
 f16 and say so in the reason list rather than requesting a format gufo cannot
-run. Qwen3.8 Flash-Next is in that group: its extension keeps the K/V rows in
-fp16 and reads no cache variable, so only the Qwen family proper takes the
-switch.
+run.
 
 KV translation happens in `lib/engines/gufo.sh`:
 
 - Laguna: `LAGUNA_KV_CACHE_TYPE=q8_0` when `--kv-cache q8_0`
-- Qwen (Qwen3.6, Qwen3.8-27B): `QWEN_KV_CACHE_TYPE=q8_0`
+- Qwen (Qwen3.6, Qwen3.8-27B, Qwen3.8 Flash-Next): `QWEN_KV_CACHE_TYPE=q8_0`
 - Inkling 2: `INKLING_KV_CACHE_TYPE=q8_0`
 - Other families: gufo has no switch; the request is reported and ignored
 

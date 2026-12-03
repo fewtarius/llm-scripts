@@ -52,7 +52,7 @@ engine_env_gufo() {
                 PROFILE_ENV+=("LAGUNA_PREFILL_TILE=$LLM_PREFILL_TILE")
             fi
             ;;
-        qwen)
+        qwen|qwen-flash-next)
             if [[ "$PROFILE_KV_CACHE" == "q8_0" ]]; then
                 export QWEN_KV_CACHE_TYPE=q8_0
                 PROFILE_ENV+=("QWEN_KV_CACHE_TYPE=q8_0")

@@ -100,13 +100,18 @@ mutate "gufo inkling kv env carries the wrong value" lib/engines/gufo.sh \
   ./tests/engine-render.sh
 
 mutate "gufo drops inkling from the families with a cache switch" solver/gufo.sh \
-  '        laguna|qwen|inkling2) return 0 ;;' \
-  '        laguna|qwen) return 0 ;;' \
+  '        laguna|qwen|qwen-flash-next|inkling2) return 0 ;;' \
+  '        laguna|qwen|qwen-flash-next) return 0 ;;' \
   ./tests/engine-render.sh
 
-mutate "gufo claims a cache switch for flash-next again" lib/engines/gufo.sh \
-  '        qwen)' \
+mutate "gufo drops flash-next from the Qwen cache switch" lib/engines/gufo.sh \
   '        qwen|qwen-flash-next)' \
+  '        qwen)' \
+  ./tests/engine-render.sh
+
+mutate "gufo keeps flash-next out of the families with a cache switch" solver/gufo.sh \
+  '        laguna|qwen|qwen-flash-next|inkling2) return 0 ;;' \
+  '        laguna|qwen|inkling2) return 0 ;;' \
   ./tests/engine-render.sh
 
 mutate "gufo stops detecting inkling2 from its metadata" solver/gufo.sh \
