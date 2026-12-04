@@ -89,6 +89,18 @@ _llm_write_exit_marker() {
     date +%s > "$_LLM_EXIT_MARKER" 2>/dev/null || true
 }
 
+# Is a load failure the heap's to recover from?
+#
+# The retry exists for the case that a previous instance left the device
+# fragmented, which surfaces as an allocation failure and can clear once the
+# device settles. A load that named a problem with the plan instead (a context
+# the device cannot back, a model the engine cannot open) fails identically on
+# every attempt, and each attempt costs a full device settle.
+_llm_load_failure_is_transient() {
+    local log_file="$1"
+    grep -Eqi 'out of memory|outofmemory|bad_alloc|failed to allocate|cannot allocate|unable to allocate' "$log_file" 2>/dev/null
+}
+
 # Run a server in the foreground, retrying only if it never became ready.
 #   llm_supervise <ready-regex> <log-file> <marker-file> <argv...>
 # A process that logged readiness and later died is not restarted behind the
@@ -121,8 +133,12 @@ llm_supervise() {
         if [[ -n "$ready" ]] && grep -Eq "$ready" "$log_file" 2>/dev/null; then
             return "$status"
         fi
+        if ! _llm_load_failure_is_transient "$log_file"; then
+            log_error "Server failed during load (exit ${status}); the log reports no allocation failure, so a retry would report the same"
+            return "$status"
+        fi
         (( attempt == attempts )) && return "$status"
-        log_warn "Server failed during load (exit ${status}); retrying (attempt ${attempt}/${attempts})"
+        log_warn "Server failed during load (exit ${status}) after an allocation failure; retrying (attempt ${attempt}/${attempts})"
         sleep "${LLM_DEVICE_SETTLE_SECONDS:-120}"
     done
     return 1

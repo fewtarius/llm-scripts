@@ -179,12 +179,21 @@ LLM_DEVICE_SETTLE_SECONDS=0 LLM_LOAD_ATTEMPTS=3 \
     llm_supervise "event=listening" "$S/l.died" "$S/m.died" "$S/died.sh" >/dev/null 2>&1
 eq "supervise: a server that served is not restarted" "$(cat "$S/c.died")" "1"
 
-# never ready: retried up to LLM_LOAD_ATTEMPTS
+# never ready, allocation failure: retried up to LLM_LOAD_ATTEMPTS, because a
+# device a previous instance fragmented can clear once it settles
 echo 0 > "$S/c.never"
-mk_stub "$S/never.sh" "n=\$(( \$(cat $S/c.never) + 1 )); echo \$n > $S/c.never; echo boom; exit 4"
+mk_stub "$S/never.sh" "n=\$(( \$(cat $S/c.never) + 1 )); echo \$n > $S/c.never; echo 'Failed to allocate device buffer'; exit 4"
 LLM_DEVICE_SETTLE_SECONDS=0 LLM_LOAD_ATTEMPTS=3 \
     llm_supervise "event=listening" "$S/l.never" "$S/m.never" "$S/never.sh" >/dev/null 2>&1
-eq "supervise: a server that never started is retried" "$(cat "$S/c.never")" "3"
+eq "supervise: an allocation failure is retried" "$(cat "$S/c.never")" "3"
+
+# never ready, a named plan failure: not retried. The same argv against the
+# same device fails the same way, and each attempt costs a device settle.
+echo 0 > "$S/c.refused"
+mk_stub "$S/refused.sh" "n=\$(( \$(cat $S/c.refused) + 1 )); echo \$n > $S/c.refused; echo \"Error loading model: no session fits at this context\"; exit 1"
+LLM_DEVICE_SETTLE_SECONDS=0 LLM_LOAD_ATTEMPTS=3 \
+    llm_supervise "event=listening" "$S/l.refused" "$S/m.refused" "$S/refused.sh" >/dev/null 2>&1
+eq "supervise: a named load failure is not retried" "$(cat "$S/c.refused")" "1"
 
 # The exit marker drives the device-settle wait on the next start. It is
 # written by an EXIT trap, so it appears when the process exits, not when the
