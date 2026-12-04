@@ -10,6 +10,11 @@
 # Model store
 #LLM_MODEL_DIR=/home/deck/models
 
+# HuggingFace
+# Token for gated repositories. Only needed for pull; public repos download
+# without it. Keep this file private: chmod 600 ~/.config/llm-scripts/config.env
+#LLM_HF_TOKEN=hf_...
+
 # Server
 #LLM_HOST=127.0.0.1
 #LLM_PORT=9090

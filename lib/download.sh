@@ -54,6 +54,38 @@ hf_list_quants() {
     echo "$files" | grep -oE '[Qq][0-9]+[_-]?K?_?[SMXL]?' | sort -u | head -20
 }
 
+# Download one file from a HuggingFace repo with curl.
+#
+# This is the transfer path that has no dependency beyond curl, which every
+# code path here already needs for the API calls. A machine with no Python and
+# no hf CLI can still pull a model. LLM_HF_TOKEN is sent as a bearer token so
+# gated repositories work; it is optional for public ones. The bytes land in a
+# .part file so an interrupted pull resumes instead of restarting, and only a
+# complete transfer is renamed onto the final name.
+hf_curl_download() {
+    local repo="$1" file="$2" target="$3"
+    local part="$target.part"
+    local -a auth=()
+
+    if [[ -n "${LLM_HF_TOKEN:-}" ]]; then
+        auth=(-H "Authorization: Bearer $LLM_HF_TOKEN")
+    fi
+
+    # --retry without --retry-all-errors retries only transient responses
+    # (408/429/5xx) and timeouts. A missing or gated file fails immediately
+    # instead of burning the retry budget on a 404.
+    if ! curl -L --fail --retry 8 --retry-delay 5 \
+        "${auth[@]}" -C - --progress-bar -o "$part" \
+        "https://huggingface.co/$repo/resolve/main/$file"; then
+        log_error "Download failed: $file"
+        log_error "The partial file is kept as $(basename -- "$part"); re-run to resume."
+        return 1
+    fi
+
+    mv -- "$part" "$target"
+    return 0
+}
+
 # Download one projector (mmproj) from a HuggingFace repo.
 #
 # The upstream name is mmproj-<quant>.gguf, which does not say which model it
@@ -344,6 +376,7 @@ download_model() {
 
     local use_python=false
     local download_tool=""
+    local use_curl=false
     local idx=0
     if command -v hf &>/dev/null; then
         download_tool="hf"
@@ -379,15 +412,11 @@ download_model() {
     fi
 
     if [[ "$use_python" == "true" ]]; then
-        if ! python3 -c "import huggingface_hub" 2>/dev/null; then
-            echo -e "${RED}huggingface_hub not available. Cannot download.${NC}"
-            return 1
-        fi
-        local idx=0
-        for f in "${files_to_download[@]}"; do
-            idx=$((idx + 1))
-            echo -e "${BLUE}[$idx/${#files_to_download[@]}] $f${NC}"
-            if python3 << PYEOF
+        if python3 -c "import huggingface_hub" 2>/dev/null; then
+            for f in "${files_to_download[@]}"; do
+                idx=$((idx + 1))
+                echo -e "${BLUE}[$idx/${#files_to_download[@]}] $f${NC}"
+                if python3 << PYEOF
 from huggingface_hub import hf_hub_download
 try:
     path = hf_hub_download(
@@ -401,10 +430,32 @@ except Exception as e:
     print(f'  Error: {e}')
     exit(1)
 PYEOF
-            then
+                then
+                    echo -e "${GREEN}  Downloaded: $f${NC}"
+                else
+                    echo -e "${RED}  Failed: $f${NC}"
+                    use_curl=true
+                    break
+                fi
+            done
+        else
+            # No hf CLI and no huggingface_hub: fall back to curl rather than
+            # refusing to download on a machine that has neither.
+            log_info "No hf CLI or huggingface_hub, downloading with curl"
+            use_curl=true
+        fi
+    fi
+
+    if [[ "$use_curl" == "true" ]]; then
+        local idx=0
+        for f in "${files_to_download[@]}"; do
+            idx=$((idx + 1))
+            echo -e "${BLUE}[$idx/${#files_to_download[@]}] $f${NC}"
+            if hf_curl_download "$repo" "$f" "$target_dir/$f"; then
                 echo -e "${GREEN}  Downloaded: $f${NC}"
             else
                 echo -e "${RED}  Failed: $f${NC}"
+                return 1
             fi
         done
     fi
