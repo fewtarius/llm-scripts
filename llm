@@ -310,6 +310,9 @@ cmd_serve() {
     state=$(llm_state_dir)
     local marker="$state/last_exit"
     local log_file="$state/run.log"
+    # Name the ring so a fault report can point at the run before this one.
+    [[ -f "$log_file" ]] &&
+        log_info "Previous run kept as ${log_file}.1"
 
     # A stale server on the port this run is about to use is this run's to
     # replace: stopping it first is what makes a restart one command. It also

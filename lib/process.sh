@@ -122,6 +122,31 @@ _llm_write_exit_marker() {
     date +%s > "$_LLM_EXIT_MARKER" 2>/dev/null || true
 }
 
+# Keep the last few runs' logs.
+#
+# The supervisor opens the log with `tee`, which truncates it, so a restart
+# destroyed the only record of what the previous run did. Diagnosing a fault
+# then costs a reproduction: a corruption report was lost that way, and the
+# restart that made the symptom stop is the same command that erased the
+# evidence. Rotated aside, the previous run stays readable until the ring
+# wraps.
+#   llm_rotate_log <log-file> [keep]
+llm_rotate_log() {
+    local log_file="$1" keep="${2:-${LLM_LOG_KEEP:-5}}"
+    [[ "$keep" =~ ^[0-9]+$ ]] || keep=5
+    (( keep <= 0 )) && return 0
+    [[ -f "$log_file" ]] || return 0
+    local i target
+    # The oldest copy is dropped; every other one moves down a slot.
+    rm -f "$log_file.$keep" 2>/dev/null || true
+    for (( i = keep - 1; i >= 1; i-- )); do
+        target="$log_file.$(( i + 1 ))"
+        [[ -f "$log_file.$i" ]] && mv -f "$log_file.$i" "$target" 2>/dev/null
+    done
+    cp -f "$log_file" "$log_file.1" 2>/dev/null ||
+        mv -f "$log_file" "$log_file.1" 2>/dev/null || true
+}
+
 # Is a load failure the heap's to recover from?
 #
 # The retry exists for the case that a previous instance left the device
@@ -150,6 +175,7 @@ llm_supervise() {
     [[ $- == *e* ]] && caller_errexit=1
 
     mkdir -p "$(dirname "$log_file")" 2>/dev/null || true
+    llm_rotate_log "$log_file"
 
     # Record when the server exits so the next start can wait for the device.
     # The marker lives in a global: a single-quoted trap would expand $marker

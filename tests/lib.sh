@@ -103,6 +103,25 @@ kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null
 # this, the exclusivity check ran first and refused every restart: the old
 # process kept serving with the old plan, and the log kept reporting it, so a
 # changed --sessions looked ignored.
+
+# A restart must not destroy the previous run's log. `tee` truncates it, so a
+# fault that a restart makes go away took its own evidence with it.
+printf 'run one\n' > "$S/rot.log"
+llm_rotate_log "$S/rot.log" 3
+printf 'run two\n' > "$S/rot.log"
+llm_rotate_log "$S/rot.log" 3
+printf 'run three\n' > "$S/rot.log"
+llm_rotate_log "$S/rot.log" 3
+eq "rotation keeps the previous run" "$(cat "$S/rot.log.1")" "run three"
+eq "rotation keeps the run before that" "$(cat "$S/rot.log.2")" "run two"
+eq "rotation keeps the run before that" "$(cat "$S/rot.log.3")" "run one"
+printf 'run four\n' > "$S/rot.log"
+llm_rotate_log "$S/rot.log" 3
+eq "rotation keeps the newest first" "$(cat "$S/rot.log.1")" "run four"
+eq "rotation keeps the previous run" "$(cat "$S/rot.log.2")" "run three"
+[[ ! -f "$S/rot.log.4" ]] && ok "rotation drops past the ring" || bad "rotation kept too many runs"
+llm_rotate_log "$S/absent.log" 3 && ok "rotation tolerates a missing log" || bad "rotation failed on a missing log"
+
 cp "$(command -v python3)" "$S/gufo-stale" 2>/dev/null || cp /bin/sleep "$S/gufo-stale" 2>/dev/null || true
 if [[ -x "$S/gufo-stale" ]]; then
     "$S/gufo-stale" -c 'import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(("127.0.0.1",18213)); s.listen(1); time.sleep(120)' & spid=$!
