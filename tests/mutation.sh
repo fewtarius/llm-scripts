@@ -77,6 +77,16 @@ mutate "gufo passes a sentinel instead of the draft model" lib/engines/gufo.sh \
   'PROFILE_ARGS+=(--speculative mtp --mtp-model embedded)' \
   ./tests/engine-render.sh
 
+mutate "gufo reads --spec auto as a mode of its own" solver/gufo.sh \
+  '        auto) ;;' \
+  '        auto) SOLVER_GUFO_SPEC="$LLM_SPEC" ;;' \
+  ./tests/engine-render.sh
+
+mutate "gufo gives a forced mode the discovered drafter" solver/gufo.sh \
+  '            elif _gufo_select_drafter "$model" "$LLM_SPEC"; then' \
+  '            elif :; then' \
+  ./tests/engine-render.sh
+
 mutate "gufo bias=context no longer drops the draft" solver/gufo.sh \
   '        context)
             # The context bias trades fidelity for room' \
