@@ -96,8 +96,10 @@ writes `SOLVER_*` globals. The adapter maps those to the profile.
 `solver/gufo.sh` is a policy solver. gufo plans its own memory, so this
 solver selects family, speculative mode, draft count, context, sessions, KV
 precision, and the sparse-attention switch. Bias is applied here: `context`
-drops the draft, `quality` pins f16 and drops the draft, `speed` sets 64K,
-f16, and sparse off.
+and `mtp` select q8_0 KV, `context` and `quality` drop the draft, `quality`
+pins f16, `speed` sets 64K, f16, and sparse off. The default bias is per
+family: `mtp` everywhere except Laguna, whose DFlash2 drafter loses half its
+acceptance under q8_0 rows, so Laguna defaults to `context`.
 
 Family detection reads the model's own GGUF keys (`laguna.*`, `deepseek2.*`,
 `inkling2.*` / `inkling2_loop.*`) and falls back to the file name. Never read
@@ -109,6 +111,11 @@ switch, so it must not claim one.
 
 Bias is a real option on both engines. It was a dead reference in the old
 tree; `tests/engine-render.sh` now asserts it.
+
+The gufo adapter also renders `--served-model-name` for the GGUF's own name and
+for the file's model names. Without it the served ID is whatever the GGUF says,
+and a client configured with the file name that `llm profile` prints is
+answered `model_not_found`.
 
 ## Model naming rules
 

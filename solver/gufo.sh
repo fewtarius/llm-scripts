@@ -135,6 +135,20 @@ _gufo_drop_spec() {
     fi
 }
 
+# The bias a run gets when the user names none. `mtp` is the balanced profile:
+# the drafter and q8_0 rows at native context. Laguna is the exception, and the
+# measurement is the reason: its DFlash2 drafter predicts from the target's
+# tapped hidden states, and a q8_0 cache perturbs exactly those, so acceptance
+# falls from 57% to 41% and the run is 15% slower than q8_0 alone
+# (gufo/docs/internal/models/laguna/KV-Q8.md). Flash-Next's MTP head keeps 74%
+# acceptance under q8_0, measured on this host at 85k depth.
+_gufo_default_bias() {
+    case "$SOLVER_GUFO_FAMILY" in
+        laguna) printf 'context' ;;
+        *) printf 'mtp' ;;
+    esac
+}
+
 _gufo_solve_spec() {
     local model="$1"
     SOLVER_GUFO_SPEC="off"
@@ -261,9 +275,11 @@ solve_gufo_config() {
 
     # A bias supplies the default for the dimensions it steers. An explicit
     # --kv-cache or --ctx outranks it: the narrower request wins.
-    local bias="${LLM_BIAS:-context}"
+    local bias="${LLM_BIAS:-$(_gufo_default_bias)}"
     local kv_explicit=0
     [[ -n "${LLM_KV_CACHE:-}" ]] && kv_explicit=1
+    SOLVER_GUFO_BIAS="$bias"
+    [[ -z "${LLM_BIAS:-}" ]] && SOLVER_GUFO_REASONS+=("bias: $bias (default for $SOLVER_GUFO_FAMILY)")
     case "$bias" in
         context)
             # The context bias trades fidelity for room, and q8_0 KV is how a
@@ -288,7 +304,14 @@ solve_gufo_config() {
             }
             ;;
         mtp)
-            # Balanced: keep the drafter and the engine's f16 cache.
+            # Balanced: keep the drafter, and buy the room it needs with q8_0
+            # rows rather than by shortening the context. The prediction is
+            # the same one the context bias makes; only the drafter differs,
+            # because this bias keeps it.
+            _gufo_bias_kv q8_0 "$bias" "$kv_explicit"
+            if [[ "$SOLVER_GUFO_FAMILY" == "laguna" ]]; then
+                SOLVER_GUFO_REASONS+=("q8_0 halves Laguna's DFlash2 acceptance (57% -> 41%); --bias speed keeps the drafter at f16")
+            fi
             ;;
     esac
 

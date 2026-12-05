@@ -24,6 +24,7 @@
 #LLM_CTX=0
 #LLM_KV_CACHE=f16
 #LLM_CACHE_RAM=off
+# The gufo default is per family: mtp, or context for Laguna.
 #LLM_BIAS=mtp
 
 # Speculative decoding

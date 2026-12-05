@@ -28,6 +28,7 @@ profile_reset() {
     PROFILE_DRAFT_MODEL=""
     PROFILE_DRAFT_TOKENS=""
     PROFILE_MMPROJ=""
+    PROFILE_MODEL_IDS=()
     PROFILE_SPARSE_ATTN="auto"
     PROFILE_CACHE_RAM=""
     PROFILE_CACHE_DISK=""
@@ -83,6 +84,7 @@ profile_emit_json() {
     _json_str draft_model "$PROFILE_DRAFT_MODEL"; printf ','
     _json_str draft_tokens "$PROFILE_DRAFT_TOKENS"; printf ','
     _json_str mmproj "$PROFILE_MMPROJ"; printf ','
+    _json_array model_ids "${PROFILE_MODEL_IDS[@]}"; printf ','
     _json_str sparse_attn "$PROFILE_SPARSE_ATTN"; printf ','
     _json_str cache_ram "$PROFILE_CACHE_RAM"; printf ','
     _json_str cache_disk "$PROFILE_CACHE_DISK"; printf ','
@@ -116,6 +118,9 @@ profile_emit_text() {
     [[ -n "$PROFILE_CACHE_DISK" ]] && printf '%-22s %s\n' "Cache disk:" "$PROFILE_CACHE_DISK"
     printf '%-22s %s\n' "Bias:" "$PROFILE_BIAS"
     printf '%-22s %s\n' "Listen:" "$PROFILE_HOST:$PROFILE_PORT"
+    if [[ ${#PROFILE_MODEL_IDS[@]} -gt 0 ]]; then
+        printf '%-22s %s\n' "Served as:" "${PROFILE_MODEL_IDS[*]}"
+    fi
     if [[ ${#PROFILE_REASONS[@]} -gt 0 ]]; then
         echo ""
         echo "Reasoning:"

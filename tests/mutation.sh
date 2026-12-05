@@ -87,6 +87,16 @@ mutate "gufo gives a forced mode the discovered drafter" solver/gufo.sh \
   '            elif :; then' \
   ./tests/engine-render.sh
 
+mutate "gufo defaults every family to one bias" solver/gufo.sh \
+  '        laguna) printf '"'"'context'"'"' ;;' \
+  '        laguna) printf '"'"'mtp'"'"' ;;' \
+  ./tests/engine-render.sh
+
+mutate "gufo stops serving the model under its file name" lib/engines/gufo.sh \
+  '    [[ -n "$PROFILE_MODEL_NAME" ]] && model_ids+=("$PROFILE_MODEL_NAME")' \
+  '    :' \
+  ./tests/engine-render.sh
+
 mutate "gufo bias=context no longer drops the draft" solver/gufo.sh \
   '        context)
             # The context bias trades fidelity for room' \

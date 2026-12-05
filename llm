@@ -65,7 +65,7 @@ ${YELLOW}Memory and context:${NC}
     --cache-ram VALUE    off, 0, or MiB
     --cache-disk DIR     gufo restart-safe continuation cache
     --ubatch-size N      Override ubatch
-    --bias NAME          context (default), mtp, quality, speed
+    --bias NAME          mtp (gufo default), context (llama.cpp default), quality, speed
 
 ${YELLOW}Speculative:${NC}
     --spec MODE          off, auto, dflash2, mtp, dspark
@@ -579,6 +579,19 @@ cmd_doctor() {
     done
     echo ""
     echo "  model count: $(llm_model_entries | wc -l)"
+    # Vision is a file beside the model plus an engine that has an image path.
+    # A client asking why images do not arrive reads this line first.
+    local projector vision=()
+    while IFS= read -r f; do
+        projector=$(llm_find_projector "$f" 2>/dev/null) || continue
+        vision+=("$(basename "$f" .gguf) -> $(basename "$projector")")
+    done < <(llm_model_entries)
+    if (( ${#vision[@]} )); then
+        echo "  vision:      ${#vision[@]} model(s) with a projector"
+        printf '               %s\n' "${vision[@]}"
+    else
+        echo "  vision:      no projector beside any model"
+    fi
     echo "  drirc:       $([[ -f $HOME/.drirc ]] && grep -q radv_enable_unified_heap_on_apu "$HOME/.drirc" && echo 'unified heap enabled' || echo 'not configured')"
     echo "  profile:     $(cat /sys/firmware/acpi/platform_profile 2>/dev/null || echo 'not exposed')"
     echo "  npu:         $(npu_summary)"

@@ -35,6 +35,11 @@ try:
         if isinstance(v, (int, float)):
             print(f"{k}={v}")
             print(f"{k.rsplit('.', 1)[-1]}={v}")
+        # The short name the engine serves the model under. Only this string
+        # key: a chat template is a multi-line value no line-oriented parser
+        # can carry.
+        elif k == "general.name" and isinstance(v, str) and "\\n" not in v:
+            print(f"{k}={v}")
 except Exception:
     sys.exit(1)
 PY

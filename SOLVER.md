@@ -16,7 +16,8 @@ combination space. User overrides applied last.
 The solver is optimistic-first: it assumes you want the largest context that
 fits and starts from the best-quality configuration for the model archetype.
 The `--bias` flag (or `LLM_BIAS` env var) steers the search toward one
-dimension instead. The default is `context`:
+dimension instead. The default is `context` for llama.cpp; the gufo solver
+defaults per family, as its own section below describes:
 
 | Bias | Effect | KV cache | Context | MTP draft |
 |------|--------|----------|---------|-----------|
@@ -341,21 +342,29 @@ Bias semantics:
 
 | Bias | KV cache | Effect |
 |---|---|---|
-| `context` (default) | q8_0 | Drop the drafter; the freed headroom and the denser cache both go to context |
-| `mtp` | f16 | Keep the drafter for decode speed |
+| `mtp` (default) | q8_0 | Keep the drafter and buy its room with q8_0 rows at native context |
+| `context` | q8_0 | Drop the drafter; the freed headroom and the denser cache both go to context |
 | `quality` | f16 | Pin f16, drop the drafter |
 | `speed` | f16 | 65536 context, sparse attention off (Laguna), drafter kept |
+
+The default is per family, because one measurement decides it. Laguna's DFlash2
+drafter predicts from the target's tapped hidden states, and a q8_0 cache
+perturbs exactly those: acceptance falls from 57% to 41% and the q8_0 run with
+the drafter is 15% slower than the same cache without it
+(`gufo/docs/internal/models/laguna/KV-Q8.md`). Laguna therefore defaults to
+`context`. Flash-Next's MTP head keeps 74% acceptance under q8_0 at 85k depth,
+so it defaults to `mtp` and keeps the drafter.
 
 The bias supplies the default for the dimensions it steers. An explicit
 `--kv-cache` or `--ctx` is the narrower request and outranks it, so
 `--bias context --kv-cache f16` runs f16.
 
-`context` is the only bias that moves KV precision, and q8_0 is why: a row
-keeps 53.1% of its F16 bytes for about -3.7% prefill and decode (see the
-engine's `docs/internal/models/laguna/KV-Q8.md`). That is the trade the bias
-is making. Families with no cache switch (`deepseek`, `glm`, `flint`) stay on
-f16 and say so in the reason list rather than requesting a format gufo cannot
-run.
+`mtp` and `context` are the biases that move KV precision, and q8_0 is why: a
+row keeps 53.1% of its F16 bytes for about -3.7% prefill and decode (see the
+engine's `docs/internal/models/laguna/KV-Q8.md`). That is the trade both are
+making; they differ only in whether the drafter stays. Families with no cache
+switch (`deepseek`, `glm`, `flint`) stay on f16 and say so in the reason list
+rather than requesting a format gufo cannot run.
 
 KV translation happens in `lib/engines/gufo.sh`:
 

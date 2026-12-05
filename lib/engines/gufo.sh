@@ -92,10 +92,12 @@ engine_solve_gufo() {
     PROFILE_HOST="${LLM_HOST:-127.0.0.1}"
     PROFILE_PORT="${LLM_PORT:-9090}"
     PROFILE_SESSIONS="${LLM_SESSIONS:-1}"
-    PROFILE_BIAS="${LLM_BIAS:-context}"
 
     solve_gufo_config "$model"
 
+    # The solver owns the bias: it is the one that knows the family, and the
+    # default is family-specific.
+    PROFILE_BIAS="${SOLVER_GUFO_BIAS:-${LLM_BIAS:-context}}"
     PROFILE_FAMILY="$SOLVER_GUFO_FAMILY"
     PROFILE_ARCH=$(gguf_arch "$model")
     PROFILE_CTX="$SOLVER_GUFO_CTX"
@@ -197,6 +199,28 @@ engine_render_gufo() {
         fi
     fi
     [[ -n "$PROFILE_CACHE_DISK" ]] && PROFILE_ARGS+=(--cache-disk "$PROFILE_CACHE_DISK")
+
+    # The IDs a client may select this model by. The engine serves the GGUF's
+    # own name unless told otherwise, and a client configured with the file
+    # name (which is what `llm profile` prints) got model_not_found: 208
+    # rejections in one session, including every image request. The engine's
+    # name stays first so /v1/models and any client that already works keep
+    # the same primary ID.
+    local -a model_ids=()
+    local model_id
+    model_id=$(gguf_string general.name)
+    [[ -n "$model_id" ]] && model_ids+=("$model_id")
+    [[ -n "$PROFILE_MODEL_NAME" ]] && model_ids+=("$PROFILE_MODEL_NAME")
+    model_id=$(llm_model_base_name "$PROFILE_MODEL")
+    [[ -n "$model_id" ]] && model_ids+=("$model_id")
+    local seen=" "
+    PROFILE_MODEL_IDS=()
+    for model_id in "${model_ids[@]}"; do
+        [[ "$seen" == *" $model_id "* ]] && continue
+        seen+="$model_id "
+        PROFILE_MODEL_IDS+=("$model_id")
+        PROFILE_ARGS+=(--served-model-name "$model_id")
+    done
 
     PROFILE_ARGS+=(--host "$PROFILE_HOST" --port "$PROFILE_PORT")
     [[ "${LLM_LOG_PROGRESS:-0}" == "1" ]] && PROFILE_ARGS+=(--log-progress)

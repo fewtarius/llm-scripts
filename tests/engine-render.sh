@@ -109,6 +109,17 @@ check "gufo: --spec mtp does not borrow the DFlash drafter" $?
 ! engine_render_gufo 2>/dev/null; check "gufo: --spec mtp without an MTP head is refused" $?
 unset LLM_SPEC
 
+# The bias a run gets when nobody names one. Laguna's DFlash2 drafter predicts
+# from the target's hidden states and q8_0 perturbs those (57% -> 41%
+# acceptance, 15% slower), so its default stays the context profile.
+unset LLM_BIAS LLM_KV_CACHE
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+[[ "$PROFILE_BIAS" == "context" ]]
+check "gufo: Laguna's default bias is context" $?
+[[ "$PROFILE_KV_CACHE" == "q8_0" ]]; check "gufo: Laguna's default keeps q8_0 KV" $?
+[[ "$PROFILE_SPEC" == "off" ]]; check "gufo: Laguna's default drops the drafter" $?
+
 # Block-sparse attention is the long-context prefill lever and is approximate
 # above about 18.5k tokens, so it is stated in the profile and can be turned
 # off for exact attention.
@@ -194,6 +205,45 @@ profile_reset
 engine_solve_gufo "$FLASHNEXT" || true
 [[ "$PROFILE_SPEC" == "mtp" ]]; check "gufo: --spec auto keeps an embedded MTP head" $?
 unset LLM_SPEC
+
+# Flash-Next's default profile: the drafter, q8_0 rows, native context. Its MTP
+# head keeps 74% acceptance under q8_0, measured at 85k depth, so the balanced
+# bias is also the fast one here.
+unset LLM_BIAS LLM_KV_CACHE LLM_CTX
+profile_reset
+engine_solve_gufo "$FLASHNEXT" || true
+[[ "$PROFILE_BIAS" == "mtp" ]]; check "gufo: flash-next defaults to the mtp bias" $?
+[[ "$PROFILE_KV_CACHE" == "q8_0" ]]; check "gufo: the mtp bias selects q8_0 KV" $?
+engine_render_gufo || true
+argv_pair "--speculative" "mtp"; check "gufo: the default profile renders the drafter" $?
+engine_env_gufo
+[[ "${QWEN_KV_CACHE_TYPE:-}" == "q8_0" ]]
+check "gufo: the default profile exports QWEN_KV_CACHE_TYPE" $?
+
+# An explicit --kv-cache still outranks the bias.
+LLM_BIAS=mtp LLM_KV_CACHE=f16
+profile_reset
+engine_solve_gufo "$FLASHNEXT" || true
+[[ "$PROFILE_KV_CACHE" == "f16" ]]
+check "gufo: --kv-cache outranks the mtp bias" $?
+unset LLM_KV_CACHE
+
+# A client that was configured with the file name, or with the model's own
+# name, has to reach the same model. The engine's name stays first: it is the
+# primary ID /v1/models reports.
+export FIXTURE_JSON='{"general.architecture":"qwen4exp","general.name":"Fixture Flash Next","qwen4exp.block_count":49,"qwen4exp.nextn_predict_layers":1}'
+profile_reset
+engine_solve_gufo "$FLASHNEXT" || true
+engine_render_gufo || true
+argv_pair "--served-model-name" "Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004"
+check "gufo: serves the model under its file name" $?
+argv_pair "--served-model-name" "Qwen3.8-Flash-Next"
+check "gufo: serves the model under its base name" $?
+argv_pair "--served-model-name" "Fixture Flash Next"
+check "gufo: serves the model under its own GGUF name" $?
+[[ "${PROFILE_MODEL_IDS[0]}" == "Fixture Flash Next" ]]
+check "gufo: the GGUF name stays the primary served ID" $?
+export FIXTURE_JSON='{"general.architecture":"qwen4exp","qwen4exp.block_count":49,"qwen4exp.nextn_predict_layers":1}'
 
 # A projector named for the model is discovered and reaches the engine. gufo
 # needs the explicit path because the upstream generic name is ambiguous in a
