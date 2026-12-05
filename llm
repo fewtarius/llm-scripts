@@ -311,8 +311,17 @@ cmd_serve() {
     local marker="$state/last_exit"
     local log_file="$state/run.log"
 
+    # A stale server on the port this run is about to use is this run's to
+    # replace: stopping it first is what makes a restart one command. It also
+    # stamps the exit marker, so the settle below covers the mapping it held
+    # instead of skipping the wait because the marker was never written.
+    local stale
+    stale=$(llm_pids_on_port "$PROFILE_PORT")
+    llm_stop_on_port "$PROFILE_PORT" "$(engine_comm)" "$marker"
+    [[ -n "$stale" ]] && llm_wait_process_gone "$(engine_comm)"
+    # Anything still holding the GPU is on another port, and is not ours to
+    # kill.
     llm_assert_gpu_exclusive "$(engine_comm)" || exit 1
-    llm_stop_on_port "$PROFILE_PORT" "$(engine_comm)"
     llm_wait_device_settle "$marker"
 
     engine_env

@@ -99,6 +99,27 @@ sleep 0.3
 llm_pids_on_port 18211 | grep -q . && ok "listener detected on its port" || bad "listener not detected"
 kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null
 
+# A restart must replace the server on the port it is about to use. Before
+# this, the exclusivity check ran first and refused every restart: the old
+# process kept serving with the old plan, and the log kept reporting it, so a
+# changed --sessions looked ignored.
+cp "$(command -v python3)" "$S/gufo-stale" 2>/dev/null || cp /bin/sleep "$S/gufo-stale" 2>/dev/null || true
+if [[ -x "$S/gufo-stale" ]]; then
+    "$S/gufo-stale" -c 'import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(("127.0.0.1",18213)); s.listen(1); time.sleep(120)' & spid=$!
+    sleep 1
+    if llm_pids_on_port 18213 | grep -q .; then
+        marker="$S/stale-marker"; rm -f "$marker"
+        llm_stop_on_port 18213 gufo-stale "$marker" >/dev/null 2>&1
+        llm_wait_process_gone gufo-stale 5
+        eq "a stale server on our port is stopped" "$(llm_pids_on_port 18213 | wc -l)" "0"
+        [[ -s "$marker" ]] && ok "stopping a stale server stamps the settle marker" || bad "stale stop left no settle marker"
+        llm_assert_gpu_exclusive gufo-stale >/dev/null 2>&1 && ok "the replacement start is not refused" || bad "replacement start still refused"
+    else
+        ok "stale-server port bind unavailable, restart path not exercised"
+    fi
+    kill -KILL "$spid" 2>/dev/null; wait "$spid" 2>/dev/null
+fi
+
 # ------------------------------------------------------------------ env ----
 # shellcheck source=lib/env.sh
 source "$LLM_ROOT/lib/env.sh"

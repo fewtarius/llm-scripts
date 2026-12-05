@@ -22,22 +22,45 @@ llm_pids_on_port() {
 
 # Stop only processes whose command name matches $2 and that hold $1.
 llm_stop_on_port() {
-    local port="$1" comm="$2" pid pname
+    local port="$1" comm="$2" marker="${3:-}" pid pname
     local pids
     pids=$(llm_pids_on_port "$port")
     [[ -n "$pids" ]] || return 0
+    local stopped=0
     for pid in $pids; do
         pname=$(ps -p "$pid" -o comm= 2>/dev/null || true)
         [[ "$pname" == "$comm" ]] || continue
         log_warn "Stopping stale $comm on port $port (pid $pid)"
         kill -TERM "$pid" 2>/dev/null || true
+        stopped=1
     done
+    (( stopped )) || return 0
     sleep 1
     for pid in $pids; do
         pname=$(ps -p "$pid" -o comm= 2>/dev/null || true)
         [[ "$pname" == "$comm" ]] || continue
         kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null || true
     done
+    # The exit marker is what makes the next start wait for the device. A
+    # server stopped here never wrote one, and a large mapping that is still
+    # being released is how a cold load ends up reading memory it should not.
+    [[ -n "$marker" ]] && date +%s > "$marker" 2>/dev/null || true
+    return 0
+}
+
+# Wait for every process of this executable name to go away. A killed server
+# stays visible for a moment, and the exclusivity check would then refuse the
+# very start that just replaced it.
+#   llm_wait_process_gone <process-name> [seconds]
+llm_wait_process_gone() {
+    local comm="$1" limit="${2:-10}" waited=0
+    [[ -n "$comm" ]] || return 0
+    while (( waited < limit )); do
+        pgrep -x "$comm" >/dev/null 2>&1 || return 0
+        sleep 1
+        waited=$(( waited + 1 ))
+    done
+    return 0
 }
 
 # Refuse to start a second engine process that would share the GPU.
@@ -58,10 +81,20 @@ llm_assert_gpu_exclusive() {
 
     log_error "Another $comm is already running (pid ${offenders[*]}):"
     for pid in "${offenders[@]}"; do
-        log_error "  $(ps -p "$pid" -o args= 2>/dev/null || echo "$pid")"
+        local args sessions port
+        args=$(ps -p "$pid" -o args= 2>/dev/null || echo "$pid")
+        log_error "  $args"
+        # Why the log still shows the previous plan: this process is the one
+        # writing it. Naming its own session count and port is the difference
+        # between "my option was ignored" and "my launch never happened".
+        sessions=$(printf '%s' "$args" | sed -n 's/.*--sessions \([0-9][0-9]*\).*/\1/p')
+        port=$(printf '%s' "$args" | sed -n 's/.*--port \([0-9][0-9]*\).*/\1/p')
+        [[ -n "$sessions" || -n "$port" ]] &&
+            log_error "  that server is running with sessions=${sessions:-?} on port ${port:-?}, and it owns the log you are reading"
     done
     log_error "Only one server can hold the GPU at a time."
-    log_error "Stop it first and wait for the device memory to be released."
+    log_error "It holds a different port than the one you asked for, so this run will not stop it."
+    log_error "Stop it first (Ctrl-C in its terminal), then start again."
     return 1
 }
 
