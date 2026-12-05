@@ -50,6 +50,52 @@ _gufo_drafter_usable() {
     return 1
 }
 
+# Select the drafter of one speculative kind, whatever the family would have
+# preferred. A forced mode has to carry its own file: gufo reads --mtp-model,
+# --dflash-model and --dspark-model with different loaders, so a sidecar found
+# for another backend is not interchangeable.
+_gufo_select_drafter() {
+    local model="$1" kind="$2" draft nextn
+    SOLVER_GUFO_SPEC="off"
+    SOLVER_GUFO_DRAFT_MODEL=""
+    SOLVER_GUFO_DRAFT_KIND=""
+    case "$kind" in
+        dflash2)
+            draft=$(llm_find_sidecar "$model" dflash) || return 1
+            _gufo_drafter_usable dflash "$draft" || return 1
+            SOLVER_GUFO_SPEC="dflash2"
+            SOLVER_GUFO_DRAFT_MODEL="$draft"
+            SOLVER_GUFO_DRAFT_KIND="dflash"
+            ;;
+        dspark)
+            draft=$(llm_find_sidecar "$model" dspark) || return 1
+            SOLVER_GUFO_SPEC="dspark"
+            SOLVER_GUFO_DRAFT_MODEL="$draft"
+            SOLVER_GUFO_DRAFT_KIND="dspark"
+            ;;
+        mtp)
+            if draft=$(llm_find_sidecar "$model" mtp); then
+                _gufo_drafter_usable flash-next-mtp "$draft" || return 1
+                SOLVER_GUFO_SPEC="mtp"
+                SOLVER_GUFO_DRAFT_MODEL="$draft"
+                SOLVER_GUFO_DRAFT_KIND="mtp"
+            else
+                # The block lives in the model's own file, so that file is
+                # the draft model. gufo has no "embedded" path.
+                nextn=$(gguf_get nextn_predict_layers 0)
+                (( nextn > 0 )) || return 1
+                SOLVER_GUFO_SPEC="mtp"
+                SOLVER_GUFO_DRAFT_MODEL="$model"
+                SOLVER_GUFO_DRAFT_KIND="mtp"
+            fi
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+    return 0
+}
+
 # Only these families' extensions read a cache-type variable. DeepSeek keeps
 # its K/V rows in fp16 with no switch, so a q8_0 request there would describe
 # a format the engine never applies. The two Qwen extensions share
@@ -177,10 +223,28 @@ _gufo_solve_spec() {
             ;;
     esac
 
-    if [[ -n "${LLM_SPEC:-}" && "${LLM_SPEC}" != "off" ]]; then
-        SOLVER_GUFO_SPEC="$LLM_SPEC"
-        SOLVER_GUFO_REASONS+=("speculative mode forced: $LLM_SPEC")
-    fi
+    # `auto` is the documented default and the value config/llm.conf.example
+    # suggests: it means "use what discovery just found". Only a named mode
+    # forces one, and it must carry the drafter of its own kind.
+    case "${LLM_SPEC:-auto}" in
+        auto) ;;
+        off) ;;
+        *)
+            if [[ "$LLM_SPEC" == "$SOLVER_GUFO_SPEC" ]]; then
+                SOLVER_GUFO_REASONS+=("speculative mode forced: $LLM_SPEC")
+            elif _gufo_select_drafter "$model" "$LLM_SPEC"; then
+                SOLVER_GUFO_REASONS+=("speculative mode forced: $LLM_SPEC")
+            else
+                # The renderer refuses a mode with no drafter behind it, which
+                # is the honest answer to asking for one this model has not
+                # got; silently decoding autoregressively is not.
+                SOLVER_GUFO_SPEC="$LLM_SPEC"
+                SOLVER_GUFO_DRAFT_MODEL=""
+                SOLVER_GUFO_DRAFT_KIND=""
+                SOLVER_GUFO_REASONS+=("speculative mode forced: $LLM_SPEC (no drafter of that kind)")
+            fi
+            ;;
+    esac
 }
 
 solve_gufo_config() {

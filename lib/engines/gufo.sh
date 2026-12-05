@@ -177,6 +177,14 @@ engine_render_gufo() {
             fi
             PROFILE_ARGS+=(--speculative mtp --mtp-model "$PROFILE_DRAFT_MODEL")
             ;;
+        off) ;;
+        *)
+            # A mode with no branch here would render nothing and leave gufo
+            # on its autoregressive default, which reads as a slow engine
+            # rather than a wrong request.
+            log_error "unsupported speculative mode '$PROFILE_SPEC'; use --spec off, auto, dflash2, mtp or dspark"
+            return 1
+            ;;
     esac
 
     if [[ -n "$PROFILE_CACHE_RAM" ]]; then

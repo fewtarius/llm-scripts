@@ -88,6 +88,27 @@ engine_env_gufo
 [[ "${LAGUNA_KV_CACHE_TYPE:-}" == "q8_0" ]]; check "gufo: --kv-cache q8_0 sets LAGUNA_KV_CACHE_TYPE" $?
 [[ "${LAGUNA_SPARSE_ATTN:-}" == "1" ]]; check "gufo: sparse attention is on by default for Laguna" $?
 
+# `auto` is the documented default and the value config/llm.conf.example
+# suggests. It means "use what discovery found"; reading it as a mode of its
+# own rendered no --speculative at all and left the engine autoregressive.
+LLM_SPEC=auto
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+[[ "$PROFILE_SPEC" == "dflash2" ]]; check "gufo: --spec auto keeps the discovered drafter" $?
+engine_render_gufo || true
+argv_pair "--speculative" "dflash2"; check "gufo: --spec auto renders the discovered mode" $?
+
+# A forced mode carries the drafter of its own kind. Laguna ships a DFlash
+# drafter and no MTP head, so forcing MTP must not hand --mtp-model the DFlash
+# file, and must not quietly decode autoregressively either.
+LLM_SPEC=mtp
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+[[ -z "$PROFILE_DRAFT_MODEL" ]]
+check "gufo: --spec mtp does not borrow the DFlash drafter" $?
+! engine_render_gufo 2>/dev/null; check "gufo: --spec mtp without an MTP head is refused" $?
+unset LLM_SPEC
+
 # Block-sparse attention is the long-context prefill lever and is approximate
 # above about 18.5k tokens, so it is stated in the profile and can be turned
 # off for exact attention.
@@ -165,6 +186,14 @@ engine_solve_gufo "$FLASHNEXT" || true
 [[ "$PROFILE_SPEC" == "mtp" ]]; check "gufo: an embedded MTP head enables speculation" $?
 engine_render_gufo || true
 argv_pair "--mtp-model" "$FLASHNEXT"; check "gufo: an embedded MTP head drafts from the model file" $?
+
+# The same head survives `--spec auto`, so a config that sets LLM_SPEC=auto
+# keeps the draft instead of falling back to plain decode.
+LLM_SPEC=auto
+profile_reset
+engine_solve_gufo "$FLASHNEXT" || true
+[[ "$PROFILE_SPEC" == "mtp" ]]; check "gufo: --spec auto keeps an embedded MTP head" $?
+unset LLM_SPEC
 
 # A projector named for the model is discovered and reaches the engine. gufo
 # needs the explicit path because the upstream generic name is ambiguous in a
