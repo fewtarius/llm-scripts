@@ -97,11 +97,27 @@ mutate "gufo stops serving the model under its file name" lib/engines/gufo.sh \
   '    :' \
   ./tests/engine-render.sh
 
-mutate "gufo bias=context no longer drops the draft" solver/gufo.sh \
+mutate "gufo bias=context stops selecting its profile" solver/gufo.sh \
   '        context)
             # The context bias trades fidelity for room' \
   '        contextx)
             # The context bias trades fidelity for room' \
+  ./tests/engine-render.sh
+
+mutate "gufo drops Laguna's drafter before the acceptance gate can measure it" solver/gufo.sh \
+  '            if [[ "$SOLVER_GUFO_FAMILY" != "laguna" ]]; then
+                _gufo_drop_spec "$bias"
+            fi' \
+  '            if true; then
+                _gufo_drop_spec "$bias"
+            fi' \
+  ./tests/engine-render.sh
+
+mutate "gufo turns Laguna's opt-in sparse attention back on by default" solver/gufo.sh \
+  '            SOLVER_GUFO_SPARSE="off"
+            SOLVER_GUFO_REASONS+=("sparse attention off (opt-in; --sparse-attn on is approximate above ~18.5k tokens)")' \
+  '            SOLVER_GUFO_SPARSE="on"
+            SOLVER_GUFO_REASONS+=("sparse attention off (opt-in; --sparse-attn on is approximate above ~18.5k tokens)")' \
   ./tests/engine-render.sh
 
 mutate "gufo bias=context stops selecting q8_0 KV" solver/gufo.sh \

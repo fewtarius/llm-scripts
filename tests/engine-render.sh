@@ -87,7 +87,7 @@ argv_has "--dflash-model"; check "gufo: renders --dflash-model" $?
 ! argv_has "-d"; check "gufo: does not pass the draft count gufo ignores" $?
 engine_env_gufo
 [[ "${LAGUNA_KV_CACHE_TYPE:-}" == "q8_0" ]]; check "gufo: --kv-cache q8_0 sets LAGUNA_KV_CACHE_TYPE" $?
-[[ "${LAGUNA_SPARSE_ATTN:-}" == "1" ]]; check "gufo: sparse attention is on by default for Laguna" $?
+[[ -z "${LAGUNA_SPARSE_ATTN:-}" ]]; check "gufo: sparse attention is opt-in for Laguna" $?
 
 # Disk checkpoints are on by default: a host that cannot spare gufo's reserve
 # after the model loads gets no RAM checkpoints, and a chat client's next prompt
@@ -135,24 +135,34 @@ unset LLM_SPEC
 
 # The bias a run gets when nobody names one. Laguna's DFlash2 drafter predicts
 # from the target's hidden states and q8_0 perturbs those (57% -> 41%
-# acceptance, 15% slower), so its default stays the context profile.
+# acceptance), so its default stays the context profile: q8_0 rows buy the
+# native 262,144-token window. The drafter is still kept, because the runner
+# measures acceptance per request and suspends drafting when it stops paying.
 unset LLM_BIAS LLM_KV_CACHE
 profile_reset
 engine_solve_gufo "$LAGUNA" || true
 [[ "$PROFILE_BIAS" == "context" ]]
 check "gufo: Laguna's default bias is context" $?
 [[ "$PROFILE_KV_CACHE" == "q8_0" ]]; check "gufo: Laguna's default keeps q8_0 KV" $?
-[[ "$PROFILE_SPEC" == "off" ]]; check "gufo: Laguna's default drops the drafter" $?
+[[ "$PROFILE_SPEC" == "dflash2" ]]
+check "gufo: Laguna's default keeps the drafter for the acceptance gate" $?
 
 # Block-sparse attention is the long-context prefill lever and is approximate
-# above about 18.5k tokens, so it is stated in the profile and can be turned
-# off for exact attention.
+# above about 18.5k tokens, so it is opt-in: the engine receives no switch
+# unless the run asked for one, and asking for it is stated in the profile.
 LLM_SPARSE_ATTN=off
 profile_reset
 engine_solve_gufo "$LAGUNA" || true
 engine_render_gufo || true
 engine_env_gufo
 [[ -z "${LAGUNA_SPARSE_ATTN:-}" ]]; check "gufo: --sparse-attn off reaches the engine" $?
+
+LLM_SPARSE_ATTN=on
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+engine_render_gufo || true
+engine_env_gufo
+[[ "${LAGUNA_SPARSE_ATTN:-}" == "1" ]]; check "gufo: --sparse-attn on reaches the engine" $?
 
 # The speed bias is where speculation is paid for: 64K of f16 K/V leaves the
 # room a drafter needs, so it keeps the draft the other biases give up.
@@ -168,7 +178,8 @@ check "gufo: --bias speed trades sparse for exact 64K decode" $?
 LLM_BIAS=context
 profile_reset
 engine_solve_gufo "$LAGUNA" || true
-[[ "$PROFILE_SPEC" == "off" ]]; check "gufo: --bias context drops the draft" $?
+[[ "$PROFILE_SPEC" == "dflash2" ]]
+check "gufo: --bias context keeps Laguna's draft for the acceptance gate" $?
 
 # The context bias buys room, and q8_0 KV is how: a row keeps 53% of its f16
 # bytes. An explicit --kv-cache is the narrower request and outranks it.
@@ -221,6 +232,17 @@ engine_solve_gufo "$FLASHNEXT" || true
 [[ "$PROFILE_SPEC" == "mtp" ]]; check "gufo: an embedded MTP head enables speculation" $?
 engine_render_gufo || true
 argv_pair "--mtp-model" "$FLASHNEXT"; check "gufo: an embedded MTP head drafts from the model file" $?
+
+# Laguna is the one family that keeps the draft under the context bias, because
+# its runner measures acceptance per request and suspends drafting when it
+# stops paying. Every other family still gives it up there: the verify rows
+# cost real time and those families have no gate to weigh them.
+LLM_BIAS=context
+profile_reset
+engine_solve_gufo "$FLASHNEXT" || true
+[[ "$PROFILE_SPEC" == "off" ]]
+check "gufo: --bias context drops the draft for a non-Laguna family" $?
+unset LLM_BIAS
 
 # The same head survives `--spec auto`, so a config that sets LLM_SPEC=auto
 # keeps the draft instead of falling back to plain decode.

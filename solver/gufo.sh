@@ -139,9 +139,12 @@ _gufo_drop_spec() {
 # the drafter and q8_0 rows at native context. Laguna is the exception, and the
 # measurement is the reason: its DFlash2 drafter predicts from the target's
 # tapped hidden states, and a q8_0 cache perturbs exactly those, so acceptance
-# falls from 57% to 41% and the run is 15% slower than q8_0 alone
-# (gufo/docs/internal/models/laguna/KV-Q8.md). Flash-Next's MTP head keeps 74%
-# acceptance under q8_0, measured on this host at 85k depth.
+# falls from 57% to 41% (gufo/docs/internal/models/laguna/KV-Q8.md).
+# Flash-Next's MTP head keeps 74% acceptance under q8_0, measured on this host
+# at 85k depth. So Laguna's default buys the context with q8_0 rows and keeps
+# the native 262,144-token window, the drafter still in hand for the runner's
+# gate to measure per request. --bias speed is the profile that trades that
+# window for f16 rows and the acceptance it restores.
 _gufo_default_bias() {
     case "$SOLVER_GUFO_FAMILY" in
         laguna) printf 'context' ;;
@@ -316,7 +319,16 @@ solve_gufo_config() {
             # The context bias trades fidelity for room, and q8_0 KV is how a
             # row keeps 53% of its f16 bytes for about -3.7% decode.
             _gufo_bias_kv q8_0 "$bias" "$kv_explicit"
-            _gufo_drop_spec "$bias"
+            # Laguna keeps the drafter. Its dflash2 acceptance under q8_0
+            # averages 41%, and the runner suspends drafting on its own once
+            # acceptance stops covering the verify rows, so the drafter is
+            # worth more per request than a static drop - which denies it on
+            # exactly the text predictable enough to clear that gate. The
+            # acceptance history resets on each fresh request, so one poor
+            # request cannot keep it off.
+            if [[ "$SOLVER_GUFO_FAMILY" != "laguna" ]]; then
+                _gufo_drop_spec "$bias"
+            fi
             ;;
         quality)
             _gufo_bias_kv f16 "$bias" "$kv_explicit"
@@ -355,18 +367,25 @@ solve_gufo_config() {
         SOLVER_GUFO_KV_CACHE="f16"
     fi
 
-    # Block-sparse attention is the prefill lever for a long context, so a
-    # profile that buys context keeps it: with the whole document as the
-    # prompt it measured 958.0 tok/s against 694.6 dense at 100,616 tokens,
-    # and 965.5 against 633.4 at 141,211 (docs/internal/models/laguna/
-    # EXPERIMENTS.md). It is approximate above about 18.5k tokens, which the
-    # profile states rather than hiding; --sparse-attn off is exact and pays
-    # that prefill back.
+    # Block-sparse attention is the prefill lever for a long context: with the
+    # whole document as the prompt it measured 958.0 tok/s against 694.6 dense
+    # at 100,616 tokens, and 965.5 against 633.4 at 141,211
+    # (docs/internal/models/laguna/EXPERIMENTS.md). Above about 18.5k tokens
+    # the block selection is approximate, so gufo/docs/models/laguna.md calls
+    # it opt-in and `auto` leaves it off: --sparse-attn on is the request that
+    # spends that prefill on it. Two reasons to keep it opt-in rather than
+    # default. Approximate K/V is written by prefill and every later decode
+    # reads it back, so the cost is not bounded by the prefill pass. And the
+    # approximate path is what carries the pooled per-block key summaries,
+    # which are the session state a deep checkpoint has to snapshot and
+    # restore.
     if [[ "$SOLVER_GUFO_SPARSE" == "auto" ]]; then
         if [[ "$SOLVER_GUFO_FAMILY" == "laguna" ]]; then
-            SOLVER_GUFO_SPARSE="on"
-            SOLVER_GUFO_REASONS+=("sparse attention on (approx above ~18.5k tokens; --sparse-attn off is exact)")
+            SOLVER_GUFO_SPARSE="off"
+            SOLVER_GUFO_REASONS+=("sparse attention off (opt-in; --sparse-attn on is approximate above ~18.5k tokens)")
         fi
+    elif [[ "$SOLVER_GUFO_SPARSE" == "on" && "$SOLVER_GUFO_FAMILY" == "laguna" ]]; then
+        SOLVER_GUFO_REASONS+=("sparse attention on (approx above ~18.5k tokens; --sparse-attn off is exact)")
     fi
     # LAGUNA_SPARSE_ATTN is the only sparse-attention switch gufo exports, and
     # the adapter applies it for the Laguna family alone. Reporting a value for
