@@ -44,7 +44,10 @@ llm_model_files() {
 llm_model_bytes() {
     local total=0 f size
     while IFS= read -r f; do
-        size=$(stat -c %s "$f" 2>/dev/null || stat -f %z "$f" 2>/dev/null || echo 0)
+        # -L for the same reason enumeration uses it: a symlinked model's
+        # bytes are its target's bytes, and without it the listing reports the
+        # length of the link path instead of the weights.
+        size=$(stat -L -c %s "$f" 2>/dev/null || stat -L -f %z "$f" 2>/dev/null || echo 0)
         total=$(( total + size ))
     done < <(llm_model_files "$1")
     printf '%s' "$total"
@@ -67,11 +70,15 @@ llm_model_base_name() {
 llm_model_entries() {
     local dir="${1:-$LLM_MODEL_DIR}" f
     [[ -d "$dir" ]] || return 0
+    # -L so a model reached through a symlink is still a model. Weights are
+    # large and routinely live on another mount, and a link is the only way to
+    # keep them discoverable without moving them; `-type f` alone matches the
+    # link's own type, so those models were silently invisible.
     while IFS= read -r f; do
         llm_is_later_shard "$f" && continue
         llm_is_sidecar "$f" && continue
         printf '%s\n' "$f"
-    done < <(find "$dir" -maxdepth 1 -name '*.gguf' -type f 2>/dev/null | sort)
+    done < <(find -L "$dir" -maxdepth 1 -name '*.gguf' -type f 2>/dev/null | sort)
 }
 
 # Resolve a path, an exact basename, or a unique substring to a model path.

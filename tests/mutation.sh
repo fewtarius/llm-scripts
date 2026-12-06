@@ -72,6 +72,16 @@ mutate "drafter discovery stops searching MTP/" lib/models.sh \
   'dirs=("$LLM_MODEL_DIR" "$LLM_MODEL_DIR/disable")' \
   ./tests/lib.sh
 
+mutate "model enumeration stops following a symlinked model" lib/models.sh \
+  'find -L "$dir" -maxdepth 1 -name '"'"'*.gguf'"'"' -type f' \
+  'find "$dir" -maxdepth 1 -name '"'"'*.gguf'"'"' -type f' \
+  ./tests/lib.sh
+
+mutate "a symlinked model reports the link's bytes, not the weights" lib/models.sh \
+  'size=$(stat -L -c %s "$f" 2>/dev/null || stat -L -f %z "$f" 2>/dev/null || echo 0)' \
+  'size=$(stat -c %s "$f" 2>/dev/null || stat -f %z "$f" 2>/dev/null || echo 0)' \
+  ./tests/lib.sh
+
 mutate "gufo passes a sentinel instead of the draft model" lib/engines/gufo.sh \
   'PROFILE_ARGS+=(--speculative mtp --mtp-model "$PROFILE_DRAFT_MODEL")' \
   'PROFILE_ARGS+=(--speculative mtp --mtp-model embedded)' \

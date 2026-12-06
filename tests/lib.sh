@@ -76,6 +76,15 @@ mkdir -p "$M/empty"
 LLM_VISION=on LLM_MMPROJ= llm_resolve_projector "$M/empty/Lonely-UD-Q4_K_XL.gguf" >/dev/null 2>&1
 [[ $? -eq 2 ]] && ok "vision on without a projector is a hard error" || bad "vision on without a projector was accepted"
 eq "entries exclude shards and sidecars" "$(llm_model_entries | wc -l)" "4"
+# Weights live on other mounts as often as not, and a link is the only way to
+# reach them from the model directory without moving them.
+mkdir -p "$S/elsewhere"
+head -c 4096 /dev/zero > "$S/elsewhere/Linked-UD-Q4_K_XL.gguf"
+ln -sfn "$S/elsewhere/Linked-UD-Q4_K_XL.gguf" "$M/Linked-UD-Q4_K_XL.gguf"
+eq "entries follow a symlinked model" "$(llm_model_entries | wc -l)" "5"
+eq "resolve a symlinked model" \
+    "$(basename "$(llm_resolve_model Linked 2>/dev/null)")" "Linked-UD-Q4_K_XL.gguf"
+eq "a symlinked model reports its target's bytes" "$(llm_model_bytes "$M/Linked-UD-Q4_K_XL.gguf")" "4096"
 eq "resolve by unique substring" "$(basename "$(llm_resolve_model Unique-Alpha 2>/dev/null)")" "Unique-Alpha-UD-Q4_K_XL.gguf"
 eq "resolve a name with a space" "$(basename "$(llm_resolve_model "With Space" 2>/dev/null)")" "With Space.gguf"
 llm_resolve_model nosuchmodel >/dev/null 2>&1 && bad "unknown model resolved" || ok "unknown model fails"
