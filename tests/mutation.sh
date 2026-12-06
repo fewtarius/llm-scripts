@@ -113,11 +113,11 @@ mutate "gufo drops Laguna's drafter before the acceptance gate can measure it" s
             fi' \
   ./tests/engine-render.sh
 
-mutate "gufo turns Laguna's opt-in sparse attention back on by default" solver/gufo.sh \
-  '            SOLVER_GUFO_SPARSE="off"
-            SOLVER_GUFO_REASONS+=("sparse attention off (opt-in; --sparse-attn on is approximate above ~18.5k tokens)")' \
-  '            SOLVER_GUFO_SPARSE="on"
-            SOLVER_GUFO_REASONS+=("sparse attention off (opt-in; --sparse-attn on is approximate above ~18.5k tokens)")' \
+mutate "gufo drops Laguna's default sparse attention" solver/gufo.sh \
+  '            auto)
+                SOLVER_GUFO_SPARSE="on"' \
+  '            auto)
+                SOLVER_GUFO_SPARSE="off"' \
   ./tests/engine-render.sh
 
 mutate "gufo bias=context stops selecting q8_0 KV" solver/gufo.sh \

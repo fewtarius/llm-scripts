@@ -87,7 +87,7 @@ argv_has "--dflash-model"; check "gufo: renders --dflash-model" $?
 ! argv_has "-d"; check "gufo: does not pass the draft count gufo ignores" $?
 engine_env_gufo
 [[ "${LAGUNA_KV_CACHE_TYPE:-}" == "q8_0" ]]; check "gufo: --kv-cache q8_0 sets LAGUNA_KV_CACHE_TYPE" $?
-[[ -z "${LAGUNA_SPARSE_ATTN:-}" ]]; check "gufo: sparse attention is opt-in for Laguna" $?
+[[ "${LAGUNA_SPARSE_ATTN:-}" == "1" ]]; check "gufo: sparse attention is on by default for Laguna" $?
 
 # Disk checkpoints are on by default: a host that cannot spare gufo's reserve
 # after the model loads gets no RAM checkpoints, and a chat client's next prompt
@@ -148,8 +148,9 @@ check "gufo: Laguna's default bias is context" $?
 check "gufo: Laguna's default keeps the drafter for the acceptance gate" $?
 
 # Block-sparse attention is the long-context prefill lever and is approximate
-# above about 18.5k tokens, so it is opt-in: the engine receives no switch
-# unless the run asked for one, and asking for it is stated in the profile.
+# above about 18.5k tokens. It is on by default because decode never reaches it
+# (a call needs 256 tokens to take the sparse path), and an explicit request
+# either way still wins.
 LLM_SPARSE_ATTN=off
 profile_reset
 engine_solve_gufo "$LAGUNA" || true

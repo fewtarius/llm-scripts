@@ -370,22 +370,26 @@ solve_gufo_config() {
     # Block-sparse attention is the prefill lever for a long context: with the
     # whole document as the prompt it measured 958.0 tok/s against 694.6 dense
     # at 100,616 tokens, and 965.5 against 633.4 at 141,211
-    # (docs/internal/models/laguna/EXPERIMENTS.md). Above about 18.5k tokens
-    # the block selection is approximate, so gufo/docs/models/laguna.md calls
-    # it opt-in and `auto` leaves it off: --sparse-attn on is the request that
-    # spends that prefill on it. Two reasons to keep it opt-in rather than
-    # default. Approximate K/V is written by prefill and every later decode
-    # reads it back, so the cost is not bounded by the prefill pass. And the
-    # approximate path is what carries the pooled per-block key summaries,
-    # which are the session state a deep checkpoint has to snapshot and
-    # restore.
-    if [[ "$SOLVER_GUFO_SPARSE" == "auto" ]]; then
-        if [[ "$SOLVER_GUFO_FAMILY" == "laguna" ]]; then
-            SOLVER_GUFO_SPARSE="off"
-            SOLVER_GUFO_REASONS+=("sparse attention off (opt-in; --sparse-attn on is approximate above ~18.5k tokens)")
-        fi
-    elif [[ "$SOLVER_GUFO_SPARSE" == "on" && "$SOLVER_GUFO_FAMILY" == "laguna" ]]; then
-        SOLVER_GUFO_REASONS+=("sparse attention on (approx above ~18.5k tokens; --sparse-attn off is exact)")
+    # (docs/internal/models/laguna/EXPERIMENTS.md). It is the default because
+    # decode cannot feel it: the pooled keys are only passed to attention when
+    # a call carries at least 256 tokens (kSparseMinTokens), so a decode step
+    # at n=1 takes the dense path either way. Measured with speculation off in
+    # both runs, decode is 25.23/19.54/15.91 tok/s off against 25.12/19.47/15.82
+    # on at 0/32k/72k, and prefill is where it pays: 719 -> 936 tok/s at 72k.
+    # Below about 18.5k tokens every candidate block fits the budget and the
+    # selection is exact, so the switch costs nothing at short context and is
+    # only approximate above it. --sparse-attn off is exact attention for a
+    # run that would rather pay that prefill back.
+    if [[ "$SOLVER_GUFO_FAMILY" == "laguna" ]]; then
+        case "$SOLVER_GUFO_SPARSE" in
+            auto)
+                SOLVER_GUFO_SPARSE="on"
+                SOLVER_GUFO_REASONS+=("sparse attention on (default; exact below ~18.5k tokens, approximate above)")
+                ;;
+            on)
+                SOLVER_GUFO_REASONS+=("sparse attention on (approx above ~18.5k tokens; --sparse-attn off is exact)")
+                ;;
+        esac
     fi
     # LAGUNA_SPARSE_ATTN is the only sparse-attention switch gufo exports, and
     # the adapter applies it for the Laguna family alone. Reporting a value for
