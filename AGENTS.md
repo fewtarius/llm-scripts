@@ -59,7 +59,8 @@ emits text or JSON.
 | `SPEC`, `DRAFT_MODEL`, `DRAFT_TOKENS` | Speculative policy |
 | `MMPROJ` | Image projector path, empty when vision is off |
 | `SPARSE_ATTN` | `on`, `off`, `auto`, `n/a` |
-| `CACHE_RAM`, `CACHE_DISK` | Cache budgets |
+| `CACHE_RAM` | RAM checkpoint budget: `off`, MiB, or bytes |
+| `CACHE_DISK` | Disk checkpoint directory, empty when off |
 | `BIAS` | Solver bias |
 | `ARGS`, `ENV`, `REASONS` | Rendered argv, environment, explanation |
 
@@ -67,7 +68,8 @@ emits text or JSON.
 
 ## Libraries
 
-- `lib/common.sh`: `LLM_ROOT`, `LLM_MODEL_DIR`, config loading, path
+- `lib/common.sh`: `LLM_ROOT`, `LLM_MODEL_DIR`, `LLM_KV_CACHE_DIR`, config
+  loading, path
   resolution, `llm_truthy`.
 - `lib/gpu.sh`: GPU_MAP, PCI/amd-smi detection, CPU ISA, thread count.
   Exports `GPU_*` and `SYS_*`. Overrides are `LLM_*`.
@@ -111,6 +113,14 @@ switch, so it must not claim one.
 
 Bias is a real option on both engines. It was a dead reference in the old
 tree; `tests/engine-render.sh` now asserts it.
+
+The solver also owns the disk checkpoint directory, which defaults to
+`$LLM_KV_CACHE_DIR/<model>`. That default is not a luxury: gufo keeps a fixed
+reserve for the host after the model loads, so on a box whose weights are most
+of RAM it takes no RAM checkpoints at all. With no disk tier the checkpoint
+set stays empty, and because a chat client rewrites the tail it just appended,
+the live state no longer matches the next prompt and every turn repeats its
+whole prefill. `--cache-disk off` is the opt-out and the profile says so.
 
 The gufo adapter also renders `--served-model-name` for the GGUF's own name and
 for the file's model names. Without it the served ID is whatever the GGUF says,

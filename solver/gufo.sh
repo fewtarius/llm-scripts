@@ -261,6 +261,36 @@ _gufo_solve_spec() {
     esac
 }
 
+# Where gufo keeps checkpoints it can restore from without RAM. A host that
+# cannot spare gufo's reserve after the model loads gets no RAM checkpoints at
+# all, and without a disk tier that leaves the snapshot set empty: every turn
+# then re-prefills the whole conversation, because a chat client's next prompt
+# diverges from the previous one at the tail it just appended. The disk tier
+# needs a fixed backing instead of a per-conversation budget and survives a
+# restart, so it is on by default; the directory is per model, which are the
+# directories gufo locks one at a time.
+_gufo_solve_cache_disk() {
+    local model="$1" key
+    SOLVER_GUFO_CACHE_DISK=""
+    case "${LLM_CACHE_DISK:-on}" in
+        off|no|0)
+            SOLVER_GUFO_REASONS+=("disk checkpoints off: a rewritten prompt tail costs a full prefill")
+            return 0
+            ;;
+        on|auto|yes|1) key="" ;;
+        *)             key="$LLM_CACHE_DISK" ;;
+    esac
+    if [[ -z "$key" ]]; then
+        key=$(basename "$model" .gguf)
+        if [[ "$key" =~ ^(.*)-[0-9]{5}-of-[0-9]{5}$ ]]; then
+            key="${BASH_REMATCH[1]}"
+        fi
+        key="${LLM_KV_CACHE_DIR}/$key"
+    fi
+    SOLVER_GUFO_CACHE_DISK="$key"
+    SOLVER_GUFO_REASONS+=("disk checkpoints: $SOLVER_GUFO_CACHE_DISK")
+}
+
 solve_gufo_config() {
     local model="$1"
     SOLVER_GUFO_REASONS=()
@@ -272,6 +302,7 @@ solve_gufo_config() {
     SOLVER_GUFO_SPARSE="${LLM_SPARSE_ATTN:-auto}"
 
     _gufo_solve_spec "$model"
+    _gufo_solve_cache_disk "$model"
 
     # A bias supplies the default for the dimensions it steers. An explicit
     # --kv-cache or --ctx outranks it: the narrower request wins.

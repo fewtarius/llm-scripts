@@ -24,6 +24,10 @@
 #LLM_CTX=0
 #LLM_KV_CACHE=f16
 #LLM_CACHE_RAM=off
+# Disk checkpoints, one directory per model. `off` disables them, which costs
+# a full prefill on every turn of a conversation.
+#LLM_CACHE_DISK=on
+#LLM_KV_CACHE_DIR=/path/to/kv-cache
 # The gufo default is per family: mtp, or context for Laguna.
 #LLM_BIAS=mtp
 

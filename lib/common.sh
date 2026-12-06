@@ -22,6 +22,10 @@ export LLM_MODEL_DIR
 # Where solver profiles are pinned. See lib/profile.sh.
 LLM_PROFILE_DIR="${LLM_PROFILE_DIR:-$LLM_ROOT/profiles}"
 
+# Where an engine keeps state it can restore from across restarts. gufo owns a
+# directory per model under this path, so two models never share a lock.
+LLM_KV_CACHE_DIR="${LLM_KV_CACHE_DIR:-$LLM_ROOT/kv-cache}"
+
 # User config. Environment variables win over the file; command-line flags
 # win over both. Only LLM_* keys are accepted.
 LLM_CONFIG="${LLM_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/llm-scripts/config.env}"

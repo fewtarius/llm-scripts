@@ -25,7 +25,6 @@ source "$_LLAMA_ENG_DIR/env.sh"
 source "$_LLAMA_ENG_DIR/../solver/llama.sh"
 
 LLM_BUILD_DIR="${LLM_BUILD_DIR:-$LLM_ROOT/build}"
-LLM_KV_CACHE_DIR="${LLM_KV_CACHE_DIR:-$LLM_ROOT/kv-cache}"
 
 engine_name_llama() { printf 'llama.cpp'; }
 

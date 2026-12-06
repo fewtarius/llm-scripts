@@ -113,6 +113,14 @@ validate_settings() {
         if [[ -n "${LLM_DRAFT_TOKENS:-}" ]]; then
             _invalid "the draft count is model-declared on gufo; drop --draft-tokens"
         fi
+        case "${LLM_CACHE_DISK:-}" in
+            ""|off|no|0|on|auto|yes|1) ;;
+            *)
+                if [[ -e "$LLM_CACHE_DISK" && ! -d "$LLM_CACHE_DISK" ]]; then
+                    _invalid "disk cache path is not a directory: $LLM_CACHE_DISK"
+                fi
+                ;;
+        esac
     else
         local t
         if [[ -n "${LLM_KV_CACHE:-}" ]]; then
@@ -141,6 +149,10 @@ validate_settings() {
         if [[ -n "${LLM_SPARSE_ATTN:-}" && "${LLM_SPARSE_ATTN}" != "auto" && "${LLM_SPARSE_ATTN}" != "off" ]]; then
             _invalid "sparse attention is a gufo Laguna feature; llama.cpp has no switch for it"
         fi
+        case "${LLM_CACHE_DISK:-}" in
+            ""|off|no|0) ;;
+            *) _invalid "disk checkpoints are a gufo feature; llama.cpp has no equivalent for --cache-disk" ;;
+        esac
     fi
 
     if (( _llm_errors > 0 )); then

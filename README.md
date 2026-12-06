@@ -80,6 +80,7 @@ from the model, and the family environment variable is applied by the adapter.
 | `--spec dflash2` | `--speculative dflash2 --dflash-model ...` | `--spec-type draft-dflash -md ...` |
 | `--spec dspark` | `--speculative dspark --dspark-model ...` | `--spec-type draft-dspark -md ...` |
 | `--cache-ram off` | `--cache-ram-bytes off` | `--cache-ram 0` |
+| `--cache-disk DIR` | `--cache-disk DIR` | `--slot-save-path DIR` |
 | `--backend rocm` | HIP library path | `build/llama-rocm` |
 | `--vision` | `--mmproj PATH` (Qwen and Inkling) | `--mmproj PATH` |
 
@@ -167,6 +168,34 @@ Cap it when the weights leave little behind:
 
 `--cache-ram` takes MiB, or `off` to disable the cache. An explicit value keeps
 its own reserve; the automatic one does not.
+
+### Reusing a conversation
+
+The cache above only pays when a request begins with tokens the engine already
+holds. A chat client appends the assistant turn and resends, and the tail it
+rewrote means the next prompt no longer extends the previous one exactly, so the
+live state cannot be reused. What saves the work is a checkpoint written before
+an answer and restored afterwards.
+
+gufo keeps RAM checkpoints on its own when it finds room, but it holds a fixed
+reserve for the host after the model loads. On a unified-memory box whose weights
+are most of RAM that reserve is what is left, so gufo keeps no RAM checkpoints
+and every turn repeats its whole prefill: a 50K-token prompt is minutes, per
+turn.
+
+`llm serve` therefore passes `--cache-disk` by default, under
+`kv-cache/<model>`. Disk checkpoints need a fixed backing rather than a budget
+per conversation, and they survive a restart, so a new process is warm on the
+first turn.
+
+```bash
+./llm serve --engine gufo --model Qwen3.6-35B-A3B-Q4_K_M --kv-cache q8_0
+# disk checkpoints: /home/you/llm-scripts/kv-cache/Qwen3.6-35B-A3B-Q4_K_M
+```
+
+Set `LLM_KV_CACHE_DIR` to move the store, `--cache-disk DIR` for one run, and
+`--cache-disk off` to disable it. llama.cpp reaches the same directory through
+`--slot-save-path`. Treat the directory as private: it holds prompt state.
 
 Watch it across a long agent session, where context grows and never shrinks:
 

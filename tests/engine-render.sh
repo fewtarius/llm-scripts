@@ -18,6 +18,7 @@ SANDBOX="$(mktemp -d)"
 trap 'rm -rf "$SANDBOX"' EXIT
 mkdir -p "$SANDBOX/models"
 export LLM_MODEL_DIR="$SANDBOX/models"
+export LLM_KV_CACHE_DIR="$SANDBOX/kv"
 export LLM_GGUF_META="$SANDBOX/gguf_meta.py"
 export LLM_GGUF_PLE="$SANDBOX/gguf_ple.py"
 export LLM_DRY_RUN=1
@@ -87,6 +88,29 @@ argv_has "--dflash-model"; check "gufo: renders --dflash-model" $?
 engine_env_gufo
 [[ "${LAGUNA_KV_CACHE_TYPE:-}" == "q8_0" ]]; check "gufo: --kv-cache q8_0 sets LAGUNA_KV_CACHE_TYPE" $?
 [[ "${LAGUNA_SPARSE_ATTN:-}" == "1" ]]; check "gufo: sparse attention is on by default for Laguna" $?
+
+# Disk checkpoints are on by default: a host that cannot spare gufo's reserve
+# after the model loads gets no RAM checkpoints, and a chat client's next prompt
+# diverges at the tail it appended, so without the disk tier every turn repeats
+# its whole prefill. The directory is per model and the profile is read-only.
+argv_pair "--cache-disk" "$SANDBOX/kv/Laguna-S-2.1-UD-Q4_K_XL"
+check "gufo: renders --cache-disk for the model by default" $?
+[[ ! -d "$SANDBOX/kv/Laguna-S-2.1-UD-Q4_K_XL" ]]
+check "gufo: a dry run does not create the cache directory" $?
+
+LLM_CACHE_DISK=/tmp/explicit-kv
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+engine_render_gufo || true
+argv_pair "--cache-disk" "/tmp/explicit-kv"
+check "gufo: --cache-disk uses the named directory" $?
+
+LLM_CACHE_DISK=off
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+engine_render_gufo || true
+! argv_has "--cache-disk"; check "gufo: --cache-disk off renders no disk cache" $?
+unset LLM_CACHE_DISK
 
 # `auto` is the documented default and the value config/llm.conf.example
 # suggests. It means "use what discovery found"; reading it as a mode of its

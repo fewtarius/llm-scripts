@@ -63,7 +63,8 @@ ${YELLOW}Memory and context:${NC}
     --cache-type-k TYPE  llama.cpp K override
     --cache-type-v TYPE  llama.cpp V override
     --cache-ram VALUE    off, 0, or MiB
-    --cache-disk DIR     gufo restart-safe continuation cache
+    --cache-disk DIR     gufo disk checkpoints, off to disable
+                         (default: kv-cache/<model>)
     --ubatch-size N      Override ubatch
     --bias NAME          mtp (gufo default), context (llama.cpp default), quality, speed
 

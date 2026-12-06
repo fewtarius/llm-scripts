@@ -26,7 +26,6 @@ source "$_GUFO_ENG_DIR/env.sh"
 source "$_GUFO_ENG_DIR/../solver/gufo.sh"
 
 LLM_BUILD_DIR="${LLM_BUILD_DIR:-$LLM_ROOT/build}"
-LLM_KV_CACHE_DIR="${LLM_KV_CACHE_DIR:-$LLM_ROOT/kv-cache}"
 
 engine_name_gufo() { printf 'gufo'; }
 
@@ -111,7 +110,7 @@ engine_solve_gufo() {
     [[ "$PROFILE_SPEC" != "off" ]] && SOLVER_GUFO_REASONS+=("draft count: model-declared")
     PROFILE_SPARSE_ATTN="$SOLVER_GUFO_SPARSE"
     PROFILE_CACHE_RAM="${LLM_CACHE_RAM:-}"
-    PROFILE_CACHE_DISK="${LLM_CACHE_DISK:-}"
+    PROFILE_CACHE_DISK="$SOLVER_GUFO_CACHE_DISK"
 
     # gufo loads a vision projector and rejects an image request without one.
     # The Qwen and Inkling 2 extensions have an image path; the rest do not.
@@ -198,7 +197,15 @@ engine_render_gufo() {
             PROFILE_ARGS+=(--cache-ram-bytes "$PROFILE_CACHE_RAM")
         fi
     fi
-    [[ -n "$PROFILE_CACHE_DISK" ]] && PROFILE_ARGS+=(--cache-disk "$PROFILE_CACHE_DISK")
+    if [[ -n "$PROFILE_CACHE_DISK" ]]; then
+        # gufo takes an exclusive lock on the directory and fails at startup
+        # when it is missing, so it exists before the engine is exec'd.
+        if [[ "${LLM_DRY_RUN:-0}" != "1" ]]; then
+            mkdir -p "$PROFILE_CACHE_DISK" 2>/dev/null ||
+                { log_error "cannot create the disk cache directory $PROFILE_CACHE_DISK"; return 1; }
+        fi
+        PROFILE_ARGS+=(--cache-disk "$PROFILE_CACHE_DISK")
+    fi
 
     # The IDs a client may select this model by. The engine serves the GGUF's
     # own name unless told otherwise, and a client configured with the file
