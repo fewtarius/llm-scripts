@@ -15,6 +15,17 @@ hf_search_models() { hf_api_get "models?search=${1// /+}&sort=downloads&directio
 hf_list_files() { hf_api_get "models/$1" | jq -r '.siblings[].rfilename // empty' 2>/dev/null; }
 hf_file_info() { jq -c --arg filename "$1" 'first(.siblings[]? | select(.rfilename == $filename)) // empty' 2>/dev/null; }
 
+# Where a repo-relative file name lands on disk.
+#
+# Repos that keep each quant in its own directory ("UD-IQ4_XS/model-....gguf")
+# are common, but the model directory is flat by contract: the listing, model
+# resolution, projector discovery and sidecar filtering all read one level
+# deep. The file name already carries the model, so the directory is dropped
+# and the basename is the local name.
+llm_dl_local() {
+    printf '%s/%s' "$1" "${2##*/}"
+}
+
 hf_find_gguf() {
     local repo="$1"
     local quant_pattern="${2:-Q4_K_M}"
@@ -71,6 +82,11 @@ hf_curl_download() {
         auth=(-H "Authorization: Bearer $LLM_HF_TOKEN")
     fi
 
+    # A repo that keeps its quants in a subdirectory names the file
+    # "UD-IQ4_XS/model-00001-of-00002.gguf". curl will not create the parent of
+    # the .part file, so a pull of any such repo fails with errno 23.
+    mkdir -p -- "$(dirname -- "$target")" || return 1
+
     # --retry without --retry-all-errors retries only transient responses
     # (408/429/5xx) and timeouts. A missing or gated file fails immediately
     # instead of burning the retry budget on a 404.
@@ -78,7 +94,7 @@ hf_curl_download() {
         "${auth[@]}" -C - --progress-bar -o "$part" \
         "https://huggingface.co/$repo/resolve/main/$file"; then
         log_error "Download failed: $file"
-        log_error "The partial file is kept as $(basename -- "$part"); re-run to resume."
+        log_error "The partial file is kept as $part; re-run to resume."
         return 1
     fi
 
@@ -259,33 +275,48 @@ download_model() {
     local part_count=1
     local total_parts=1
     local quant_lc quant_family_lc quant_base_lc
+    local f f_lc
     quant_lc=$(printf '%s' "$quant" | tr 'A-Z' 'a-z')
     quant_family_lc=$(printf '%s' "${quant%%_*}" | tr 'A-Z' 'a-z')
     quant_base_lc=$(printf '%s' "${quant#*-}" | tr 'A-Z' 'a-z')
 
+    local matches=()
     while IFS= read -r f; do
-        local f_lc
         f_lc=$(printf '%s' "$f" | tr 'A-Z' 'a-z')
         if [[ "$f_lc" =~ [-_]${quant_lc}[-_.] ]] || [[ "$f_lc" =~ [-_]${quant_lc}$ ]] || [[ "$f_lc" == *"${quant_lc}"*.gguf ]]; then
-            selected="$f"
-            break
+            matches+=("$f")
         fi
     done <<< "$candidates"
 
-    if [[ -z "$selected" ]]; then
+    if [[ ${#matches[@]} -eq 0 ]]; then
         while IFS= read -r f; do
-            local f_lc
             f_lc=$(printf '%s' "$f" | tr 'A-Z' 'a-z')
             if [[ "$f_lc" =~ [-_]${quant_family_lc}[-_] ]]; then
-                selected="$f"
-                break
+                matches+=("$f")
             fi
         done <<< "$candidates"
     fi
 
-    if [[ -z "$selected" ]]; then
-        selected=$(echo "$candidates" | head -1)
+    if [[ ${#matches[@]} -eq 0 ]]; then
+        f=$(head -1 <<< "$candidates")
+        [[ -n "$f" ]] && matches=("$f")
     fi
+
+    # A shard set matches the quant equally, so the candidate order cannot pick
+    # the model: it would just as happily start from -00008-of-00009 and pull
+    # a tail shard as the model's first file. The lowest part number is the
+    # entry point.
+    local best_part=""
+    for f in "${matches[@]}"; do
+        local part=1
+        if [[ "$f" =~ -([0-9]+)-of-[0-9]+\.gguf$ ]]; then
+            part=$((10#${BASH_REMATCH[1]}))
+        fi
+        if [[ -z "$best_part" ]] || (( part < best_part )); then
+            best_part="$part"
+            selected="$f"
+        fi
+    done
 
     if [[ -z "$selected" ]]; then
         echo -e "${RED}Could not determine filename${NC}"
@@ -304,9 +335,12 @@ download_model() {
     if [[ -n "$selected_base" ]]; then
         while IFS= read -r f; do
             [[ " ${all_files[*]} " == *" $f "* ]] && continue
-            local escaped_base
-            escaped_base=$(printf '%s' "$selected_base" | tr '/' '\\/')
-            if [[ "$f" =~ ^${escaped_base}-[0-9]+-of-[0-9]+\.gguf$ ]]; then
+            # Compare the base as a string. Interpolating a path that carries a
+            # "/" into a regex needs escaping, and tr '/' '\\/' produces a
+            # backslash rather than an escape, so no sibling ever matched and
+            # a multi-shard pull fetched the selected shard alone.
+            if [[ "$f" =~ ^(.+)-[0-9]+-of-[0-9]+\.gguf$ ]] &&
+                [[ "${BASH_REMATCH[1]}" == "$selected_base" ]]; then
                 all_files+=("$f")
             fi
         done <<< "$candidates"
@@ -351,12 +385,14 @@ download_model() {
         expected_sizes[$i]="$expected_size"
         expected_shas[$i]="$expected_sha"
 
-        if [[ -f "$target_dir/$f" ]]; then
+        local local_path
+        local_path=$(llm_dl_local "$target_dir" "$f")
+        if [[ -f "$local_path" ]]; then
             local local_size
-            local_size=$(stat -c %s "$target_dir/$f" 2>/dev/null || stat -f %z "$target_dir/$f")
+            local_size=$(stat -c %s "$local_path" 2>/dev/null || stat -f %z "$local_path")
             if [[ -n "$expected_size" ]] && [[ "$local_size" != "$expected_size" ]]; then
                 echo -e "${YELLOW}Cached file has wrong size: $f${NC}"
-                rm -f -- "$target_dir/$f"
+                rm -f -- "$local_path"
                 files_to_download+=("$f")
             else
                 echo -e "${GREEN}Already exists: $f${NC}"
@@ -451,7 +487,8 @@ PYEOF
         for f in "${files_to_download[@]}"; do
             idx=$((idx + 1))
             echo -e "${BLUE}[$idx/${#files_to_download[@]}] $f${NC}"
-            if hf_curl_download "$repo" "$f" "$target_dir/$f"; then
+            # The repo path names the URL; the local name is flat.
+            if hf_curl_download "$repo" "$f" "$(llm_dl_local "$target_dir" "$f")"; then
                 echo -e "${GREEN}  Downloaded: $f${NC}"
             else
                 echo -e "${RED}  Failed: $f${NC}"
@@ -459,6 +496,17 @@ PYEOF
             fi
         done
     fi
+
+    # The hf CLI and huggingface_hub both reproduce the repo directory under
+    # --local-dir, so anything they fetched for a subdirectory repo is moved
+    # up to the flat name here. curl wrote the flat name directly and is
+    # skipped by the existence check.
+    for f in "${files_to_download[@]}"; do
+        if [[ "$f" == */* && -f "$target_dir/$f" ]]; then
+            mv -f -- "$target_dir/$f" "$(llm_dl_local "$target_dir" "$f")"
+            rmdir -- "$target_dir/${f%%/*}" 2>/dev/null || true
+        fi
+    done
 
     # Track which files came off the network this run. Cached files that passed
     # the size check are not re-hashed: a 40 GB shard costs real time and the
@@ -474,14 +522,16 @@ PYEOF
         local f="${sorted_files[$i]}"
         local expected_size="${expected_sizes[$i]}"
         local expected_sha="${expected_shas[$i]:-}"
-        if [[ ! -f "$target_dir/$f" ]]; then
+        local vpath
+        vpath=$(llm_dl_local "$target_dir" "$f")
+        if [[ ! -f "$vpath" ]]; then
             echo -e "${RED}Missing: $f${NC}"
             invalid=1
             continue
         fi
         if [[ -n "$expected_size" ]]; then
             local local_size
-            local_size=$(stat -c %s "$target_dir/$f" 2>/dev/null || stat -f %z "$target_dir/$f")
+            local_size=$(stat -c %s "$vpath" 2>/dev/null || stat -f %z "$vpath")
             if [[ "$local_size" != "$expected_size" ]]; then
                 echo -e "${RED}Invalid size: $f ($local_size bytes; expected $expected_size)${NC}"
                 invalid=1
@@ -491,7 +541,7 @@ PYEOF
         if [[ -n "$expected_sha" && -n "${just_downloaded[$f]:-}" ]]; then
             local local_sha
             printf '%s' "  Verifying checksum: $f"
-            local_sha=$(sha256sum "$target_dir/$f" 2>/dev/null | awk '{ print $1 }')
+            local_sha=$(sha256sum "$vpath" 2>/dev/null | awk '{ print $1 }')
             if [[ "$local_sha" == "$expected_sha" ]]; then
                 printf ' %bOK%b\n' "$GREEN" "$NC"
             else
@@ -499,7 +549,7 @@ PYEOF
                 echo -e "${RED}  Expected sha256: $expected_sha${NC}"
                 echo -e "${RED}  Actual sha256:   ${local_sha:-<unreadable>}${NC}"
                 echo -e "${RED}  Removing corrupt download: $f${NC}"
-                rm -f -- "$target_dir/$f"
+                rm -f -- "$vpath"
                 invalid=1
             fi
         fi
