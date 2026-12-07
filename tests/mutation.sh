@@ -135,6 +135,16 @@ mutate "gufo bias=context stops selecting q8_0 KV" solver/gufo.sh \
   '            _gufo_bias_kv f16 "$bias" "$kv_explicit"' \
   ./tests/engine-render.sh
 
+mutate "gufo bias=prose keeps the drafter it exists to give up" solver/gufo.sh \
+  '            _gufo_bias_kv q8_0 "$bias" "$kv_explicit"
+            _gufo_drop_spec "$bias"
+            ;;
+        quality)' \
+  '            _gufo_bias_kv q8_0 "$bias" "$kv_explicit"
+            ;;
+        quality)' \
+  ./tests/engine-render.sh
+
 mutate "gufo ignores an explicit --kv-cache over the bias" solver/gufo.sh \
   '    (( explicit )) && return 0' \
   '    explicit=0' \

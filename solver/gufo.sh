@@ -330,6 +330,24 @@ solve_gufo_config() {
                 _gufo_drop_spec "$bias"
             fi
             ;;
+        prose)
+            # Prose at depth, where the drafter does not pay. Ordinary
+            # narrative at 80-92k measured 8.6% acceptance over 1008 proposals
+            # while holding 2.08 GiB. That sample predates the gate judging a
+            # 210-proposal window and probing a suspension, so it reads the
+            # opening of each turn rather than a steady rate - but a median
+            # agentic turn here generates 93 tokens, which does not fund a
+            # window either. prose is the profile that neither pays the
+            # measurement on short turns nor holds the drafter.
+            #
+            # K/V precision is what would clear the threshold: F16 measures
+            # 57.4% against q8_0's 41.2%, for 11.6 GiB more state at two
+            # sessions and the native window. Keep the drafter for code and
+            # structured output, where it clears the gate on q8_0 (54%
+            # acceptance, 28.31 against 24.94 tok/s) - that is context.
+            _gufo_bias_kv q8_0 "$bias" "$kv_explicit"
+            _gufo_drop_spec "$bias"
+            ;;
         quality)
             _gufo_bias_kv f16 "$bias" "$kv_explicit"
             (( kv_explicit )) || SOLVER_GUFO_REASONS+=("KV cache pinned to f16 (bias=$bias)")

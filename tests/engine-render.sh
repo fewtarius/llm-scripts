@@ -182,6 +182,23 @@ engine_solve_gufo "$LAGUNA" || true
 [[ "$PROFILE_SPEC" == "dflash2" ]]
 check "gufo: --bias context keeps Laguna's draft for the acceptance gate" $?
 
+# Prose is the same profile with the drafter given up. On narrative it never
+# clears the runner's acceptance gate (8.6% over 1008 proposals at 80-92k), so
+# it is resident memory that drafts nothing; the native window and the sparse
+# prefill lever are what a long document actually needs.
+LLM_BIAS=prose
+unset LLM_KV_CACHE
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+[[ "$PROFILE_SPEC" == "off" ]]; check "gufo: --bias prose gives up the draft" $?
+[[ -z "$PROFILE_DRAFT_MODEL" ]]; check "gufo: --bias prose renders no drafter path" $?
+[[ "$PROFILE_KV_CACHE" == "q8_0" ]]; check "gufo: --bias prose keeps q8_0 KV" $?
+[[ "$PROFILE_SPARSE_ATTN" == "on" ]]
+check "gufo: --bias prose keeps the sparse prefill lever" $?
+engine_render_gufo || true
+! argv_has "--dflash-model"; check "gufo: --bias prose passes no --dflash-model" $?
+[[ "$PROFILE_BIAS" == "prose" ]]; check "gufo: the profile names the prose bias" $?
+
 # The context bias buys room, and q8_0 KV is how: a row keeps 53% of its f16
 # bytes. An explicit --kv-cache is the narrower request and outranks it.
 LLM_BIAS=context

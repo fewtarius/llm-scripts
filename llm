@@ -66,7 +66,8 @@ ${YELLOW}Memory and context:${NC}
     --cache-disk DIR     gufo disk checkpoints, off to disable
                          (default: kv-cache/<model>)
     --ubatch-size N      Override ubatch
-    --bias NAME          mtp (gufo default), context (llama.cpp default), quality, speed
+    --bias NAME          mtp (gufo default), context (llama.cpp default),
+                         prose (long text, no draft), quality, speed
 
 ${YELLOW}Speculative:${NC}
     --spec MODE          off, auto, dflash2, mtp, dspark

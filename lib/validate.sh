@@ -85,7 +85,7 @@ validate_settings() {
         validate_int "cache RAM (MiB)" "$LLM_CACHE_RAM" 0 - >/dev/null || true
     fi
 
-    validate_enum "bias" "${LLM_BIAS:-}" mtp context quality speed >/dev/null || true
+    validate_enum "bias" "${LLM_BIAS:-}" mtp context prose quality speed >/dev/null || true
     validate_enum "speculative mode" "${LLM_SPEC:-}" auto off dflash2 mtp dspark >/dev/null || true
     validate_enum "sparse attention" "${LLM_SPARSE_ATTN:-}" auto on off >/dev/null || true
     validate_enum "vision" "${LLM_VISION:-}" auto on off >/dev/null || true

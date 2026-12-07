@@ -913,7 +913,7 @@ _reduce_ubatch() {
 _opt_detune_steps() {
     local bias="${_OPT_BIAS:-context}"
     case "$bias" in
-        context)
+        context|prose)
             # Maximize context: reduce ctx only after KV quality, draft,
             # and checkpoint overhead are already squeezed. Dropping ctx
             # is the last resort since this bias is specifically asking for
@@ -1156,7 +1156,7 @@ _opt_build_scored_combos() {
                             # Bias-aware scoring adjustments.
                             local bias="${_OPT_BIAS:-context}"
                             case "$bias" in
-                                context)
+                                context|prose)
                                     # Prefer draft-off (saves MTP KV overhead for ctx)
                                     [[ "$draft_mode" == "enabled" ]] && draft_score=$((draft_score - 20))
                                     ;;
@@ -1390,12 +1390,12 @@ solve_optimal_config() {
     # -------------------------------------------------------------------------
     local bias="${_OPT_BIAS:-context}"
     case "$bias" in
-        context)
+        context|prose)
             # Free MTP KV overhead (~1-2 GiB) for maximum context length.
             # Also reduce checkpoints to 1 (single-user, granular resume not needed).
             SOLVER_DRAFT_ENABLE=false
             SOLVER_CHECKPOINTS_OVERRIDE=1
-            SOLVER_REASONS+=("bias=context: MTP draft disabled, ctx maximized, checkpoints=1")
+            SOLVER_REASONS+=("bias=$bias: MTP draft disabled, ctx maximized, checkpoints=1")
             ;;
         checkpoints)
             # Maximize checkpoint granularity for session resume.
