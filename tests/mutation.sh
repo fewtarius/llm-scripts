@@ -116,10 +116,10 @@ mutate "gufo bias=context stops selecting its profile" solver/gufo.sh \
 
 mutate "gufo drops Laguna's drafter before the acceptance gate can measure it" solver/gufo.sh \
   '            if [[ "$SOLVER_GUFO_FAMILY" != "laguna" ]]; then
-                _gufo_drop_spec "$bias"
+                _gufo_drop_spec "$bias" "$spec_explicit"
             fi' \
   '            if true; then
-                _gufo_drop_spec "$bias"
+                _gufo_drop_spec "$bias" "$spec_explicit"
             fi' \
   ./tests/engine-render.sh
 
@@ -137,7 +137,7 @@ mutate "gufo bias=context stops selecting q8_0 KV" solver/gufo.sh \
 
 mutate "gufo bias=prose keeps the drafter it exists to give up" solver/gufo.sh \
   '            _gufo_bias_kv q8_0 "$bias" "$kv_explicit"
-            _gufo_drop_spec "$bias"
+            _gufo_drop_spec "$bias" "$spec_explicit"
             ;;
         quality)' \
   '            _gufo_bias_kv q8_0 "$bias" "$kv_explicit"
@@ -234,6 +234,16 @@ mutate "supervisor leaves errexit on" lib/process.sh \
   '(( caller_errexit )) && set -e' \
   ':' \
   ./tests/lib.sh
+
+mutate "gufo writes disk checkpoints by default again" solver/gufo.sh \
+  '    case "${LLM_CACHE_DISK:-off}" in' \
+  '    case "${LLM_CACHE_DISK:-on}" in' \
+  ./tests/engine-render.sh
+
+mutate "gufo lets a bias overrule an explicit --spec" solver/gufo.sh \
+  '    [[ -n "${LLM_SPEC:-}" && "${LLM_SPEC}" != "auto" ]] && spec_explicit=1' \
+  '    [[ -n "${LLM_SPEC:-}" && "${LLM_SPEC}" != "auto" ]] && spec_explicit=0' \
+  ./tests/engine-render.sh
 
 echo ""
 echo "mutation score: $pass caught, $fail hole(s)"

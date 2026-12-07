@@ -89,12 +89,18 @@ engine_env_gufo
 [[ "${LAGUNA_KV_CACHE_TYPE:-}" == "q8_0" ]]; check "gufo: --kv-cache q8_0 sets LAGUNA_KV_CACHE_TYPE" $?
 [[ "${LAGUNA_SPARSE_ATTN:-}" == "1" ]]; check "gufo: sparse attention is on by default for Laguna" $?
 
-# Disk checkpoints are on by default: a host that cannot spare gufo's reserve
-# after the model loads gets no RAM checkpoints, and a chat client's next prompt
-# diverges at the tail it appended, so without the disk tier every turn repeats
-# its whole prefill. The directory is per model and the profile is read-only.
+# Disk checkpoints are off unless asked for. On a host whose model fills the
+# pool the tier is written but never read back - promoting a checkpoint needs
+# free RAM at or above the cache floor, which a resident model does not leave -
+# so serving measured 335 GB written across 540 evictions with zero restores.
+! argv_has "--cache-disk"; check "gufo: renders no --cache-disk by default" $?
+
+LLM_CACHE_DISK=on
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+engine_render_gufo || true
 argv_pair "--cache-disk" "$SANDBOX/kv/Laguna-S-2.1-UD-Q4_K_XL"
-check "gufo: renders --cache-disk for the model by default" $?
+check "gufo: --cache-disk on names the per-model directory" $?
 [[ ! -d "$SANDBOX/kv/Laguna-S-2.1-UD-Q4_K_XL" ]]
 check "gufo: a dry run does not create the cache directory" $?
 
@@ -198,6 +204,27 @@ check "gufo: --bias prose keeps the sparse prefill lever" $?
 engine_render_gufo || true
 ! argv_has "--dflash-model"; check "gufo: --bias prose passes no --dflash-model" $?
 [[ "$PROFILE_BIAS" == "prose" ]]; check "gufo: the profile names the prose bias" $?
+
+# An explicit --spec outranks the bias the way --kv-cache does. A bias supplies
+# a default; it does not overrule a request. This is how the F16 case is asked
+# for, and it is the pairing the documented 24.5 tok/s describes.
+LLM_BIAS=prose LLM_SPEC=dflash2
+unset LLM_KV_CACHE
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+[[ "$PROFILE_SPEC" == "dflash2" ]]
+check "gufo: --spec dflash2 outranks the prose bias" $?
+engine_render_gufo || true
+argv_has "--dflash-model"; check "gufo: an explicit --spec still renders the drafter" $?
+
+# `auto` is not a request: it is the documented default meaning "use what
+# discovery found", which the bias is then free to steer.
+LLM_BIAS=prose LLM_SPEC=auto
+profile_reset
+engine_solve_gufo "$LAGUNA" || true
+[[ "$PROFILE_SPEC" == "off" ]]
+check "gufo: --spec auto leaves the prose bias free to drop the draft" $?
+unset LLM_SPEC
 
 # The context bias buys room, and q8_0 KV is how: a row keeps 53% of its f16
 # bytes. An explicit --kv-cache is the narrower request and outranks it.

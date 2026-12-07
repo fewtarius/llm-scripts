@@ -126,7 +126,10 @@ _gufo_bias_kv() {
 }
 
 _gufo_drop_spec() {
-    local bias="$1"
+    local bias="$1" explicit="${2:-0}"
+    # An explicit --spec outranks the bias, the same way --kv-cache does. A
+    # bias supplies a default; it does not overrule a request.
+    (( explicit )) && return 0
     if [[ "$SOLVER_GUFO_SPEC" != "off" ]]; then
         SOLVER_GUFO_SPEC="off"
         SOLVER_GUFO_DRAFT_MODEL=""
@@ -275,9 +278,16 @@ _gufo_solve_spec() {
 _gufo_solve_cache_disk() {
     local model="$1" key
     SOLVER_GUFO_CACHE_DISK=""
-    case "${LLM_CACHE_DISK:-on}" in
+    # Off unless asked for. On a host whose model fills the pool the disk tier
+    # can be written but never read back: promoting a checkpoint needs free
+    # RAM at or above the cache floor (about 12.7 GiB with Laguna resident),
+    # and the model leaves 1-3 GiB. Serving logs measured 335 GB written over
+    # four hours across 540 evictions with zero restores and twelve skipped
+    # warms. It is useful on a host with RAM to spare and on a restart, so it
+    # stays available - but as a request, not a default.
+    case "${LLM_CACHE_DISK:-off}" in
         off|no|0)
-            SOLVER_GUFO_REASONS+=("disk checkpoints off: a rewritten prompt tail costs a full prefill")
+            SOLVER_GUFO_REASONS+=("disk checkpoints off (opt in with --cache-disk on or DIR)")
             return 0
             ;;
         on|auto|yes|1) key="" ;;
@@ -308,10 +318,13 @@ solve_gufo_config() {
     _gufo_solve_cache_disk "$model"
 
     # A bias supplies the default for the dimensions it steers. An explicit
-    # --kv-cache or --ctx outranks it: the narrower request wins.
+    # --kv-cache, --ctx or --spec outranks it: the narrower request wins.
+    # `auto` is not a request; it is the documented default meaning "use what
+    # discovery found", which the bias is then free to steer.
     local bias="${LLM_BIAS:-$(_gufo_default_bias)}"
-    local kv_explicit=0
+    local kv_explicit=0 spec_explicit=0
     [[ -n "${LLM_KV_CACHE:-}" ]] && kv_explicit=1
+    [[ -n "${LLM_SPEC:-}" && "${LLM_SPEC}" != "auto" ]] && spec_explicit=1
     SOLVER_GUFO_BIAS="$bias"
     [[ -z "${LLM_BIAS:-}" ]] && SOLVER_GUFO_REASONS+=("bias: $bias (default for $SOLVER_GUFO_FAMILY)")
     case "$bias" in
@@ -327,31 +340,34 @@ solve_gufo_config() {
             # acceptance history resets on each fresh request, so one poor
             # request cannot keep it off.
             if [[ "$SOLVER_GUFO_FAMILY" != "laguna" ]]; then
-                _gufo_drop_spec "$bias"
+                _gufo_drop_spec "$bias" "$spec_explicit"
             fi
             ;;
         prose)
-            # Prose at depth, where the drafter does not pay. Ordinary
-            # narrative at 80-92k measured 8.6% acceptance over 1008 proposals
-            # while holding 2.08 GiB. That sample predates the gate judging a
-            # 210-proposal window and probing a suspension, so it reads the
-            # opening of each turn rather than a steady rate - but a median
-            # agentic turn here generates 93 tokens, which does not fund a
-            # window either. prose is the profile that neither pays the
+            # Prose at depth, where the drafter does not pay by default.
+            # Ordinary narrative at 80-92k measured 8.6% acceptance over 1008
+            # proposals while holding 2.08 GiB. That sample predates the gate
+            # judging a 210-proposal window and probing a suspension, so it
+            # reads the opening of each turn rather than a steady rate - but a
+            # median agentic turn here generates 93 tokens, which does not
+            # fund a window either. prose is the profile that neither pays the
             # measurement on short turns nor holds the drafter.
             #
-            # K/V precision is what would clear the threshold: F16 measures
-            # 57.4% against q8_0's 41.2%, for 11.6 GiB more state at two
-            # sessions and the native window. Keep the drafter for code and
-            # structured output, where it clears the gate on q8_0 (54%
-            # acceptance, 28.31 against 24.94 tok/s) - that is context.
+            # K/V precision is what clears the threshold: F16 measures 57.4%
+            # against q8_0's 41.2%, and the pool holds one F16 session at the
+            # native window for about what two q8_0 sessions cost. An explicit
+            # --spec dflash2 outranks this drop, which is how the F16 case is
+            # asked for; that pairing is what the documented 24.5 tok/s
+            # describes. Code and structured output clear the gate even on
+            # q8_0 (54% acceptance, 28.31 against 24.94 tok/s) - that is
+            # context.
             _gufo_bias_kv q8_0 "$bias" "$kv_explicit"
-            _gufo_drop_spec "$bias"
+            _gufo_drop_spec "$bias" "$spec_explicit"
             ;;
         quality)
             _gufo_bias_kv f16 "$bias" "$kv_explicit"
             (( kv_explicit )) || SOLVER_GUFO_REASONS+=("KV cache pinned to f16 (bias=$bias)")
-            _gufo_drop_spec "$bias"
+            _gufo_drop_spec "$bias" "$spec_explicit"
             ;;
         speed)
             (( SOLVER_GUFO_CTX == 0 )) && SOLVER_GUFO_CTX=65536
