@@ -483,14 +483,55 @@ engine_solve_gufo "$CHONK" || true
 check "gufo: NemoChonk warns that extra sessions are time-sliced" $?
 LLM_SESSIONS=1
 
-# A GGUF of the same model is not something the extension can load: it reads
-# the checkpoint directory, and a GGUF would fail at load with a tensor error.
+# The same model as a llama.cpp GGUF: the family is read from its metadata,
+# and the MTP head is a sidecar file (mtp-<name>.gguf) unless the conversion
+# kept it as the checkpoint's last block (nextn_predict_layers).
 CHONK_GGUF="$SANDBOX/models/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"
 : > "$CHONK_GGUF"
-export FIXTURE_JSON='{}'
+export FIXTURE_JSON='{"general.architecture":"nemochonk","nemochonk.block_count":40,"nemochonk.context_length":1048576}'
+LLM_VISION=auto LLM_SPARSE_ATTN=auto LLM_SESSIONS=1
+unset LLM_BIAS LLM_KV_CACHE LLM_CTX LLM_SPEC
+profile_reset
+engine_solve_gufo "$CHONK_GGUF" || true
+[[ "$PROFILE_FAMILY" == "nemochonk" ]]; check "gufo: a NemoChonk GGUF is the NemoChonk family" $?
+[[ "$PROFILE_SPEC" == "off" ]]; check "gufo: a GGUF without an MTP head decodes plainly" $?
+[[ "$PROFILE_ARCH" == "nemochonk" ]]; check "gufo: the GGUF architecture reaches the profile" $?
+
+CHONK_MTP="$SANDBOX/models/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"
+: > "$CHONK_MTP"
+profile_reset
+engine_solve_gufo "$CHONK_GGUF" || true
+[[ "$PROFILE_SPEC" == "mtp" && "$PROFILE_DRAFT_MODEL" == "$CHONK_MTP" ]]
+check "gufo: a GGUF finds its MTP sidecar" $?
+engine_render_gufo || true
+argv_pair "--mtp-model" "$CHONK_MTP"; check "gufo: renders --mtp-model for a GGUF MTP sidecar" $?
+
+rm -f "$CHONK_MTP"
+export FIXTURE_JSON='{"general.architecture":"nemochonk","nemochonk.block_count":41,"nemochonk.nextn_predict_layers":1,"nemochonk.context_length":1048576}'
+profile_reset
+engine_solve_gufo "$CHONK_GGUF" || true
+[[ "$PROFILE_SPEC" == "mtp" && -z "$PROFILE_DRAFT_MODEL" ]]
+check "gufo: a GGUF with an embedded MTP head drafts from itself" $?
+engine_render_gufo || true
+argv_pair "--speculative" "mtp"; check "gufo: renders --speculative mtp for an embedded MTP head" $?
+! argv_has "--mtp-model"; check "gufo: renders no --mtp-model for an embedded MTP head" $?
+
+# A projector beside a family that has no image path is ignored unless
+# --vision asked for it: several releases ship one the extension never reads.
+CHONK_MMPROJ="$SANDBOX/models/mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
+: > "$CHONK_MMPROJ"
+LLM_VISION=auto
+profile_reset
+engine_solve_gufo "$CHONK_GGUF" || true
+engine_render_gufo || true
+[[ -z "$PROFILE_MMPROJ" ]]; check "gufo: a projector beside NemoChonk is not loaded" $?
+! argv_has "--mmproj"; check "gufo: renders no --mmproj for NemoChonk" $?
+LLM_VISION=on
 profile_reset
 ! engine_solve_gufo "$CHONK_GGUF" 2>/dev/null
-check "gufo: a NemoChonk GGUF is refused" $?
+check "gufo: --vision on a family with no image path is refused" $?
+rm -f "$CHONK_MMPROJ"
+LLM_VISION=auto
 
 # --------------------------------------------------------------- llama ------
 QWEN="$SANDBOX/models/Qwen3.6-Test-UD-Q4_K_XL.gguf"

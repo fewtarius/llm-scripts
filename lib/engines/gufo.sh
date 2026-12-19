@@ -94,14 +94,6 @@ engine_solve_gufo() {
 
     solve_gufo_config "$model"
 
-    # NemoChonk is a safetensors checkpoint: the extension reads the model
-    # directory, and a GGUF of the same name is not something it can load.
-    if [[ "$SOLVER_GUFO_FAMILY" == "nemochonk" && ! -d "$model" ]]; then
-        log_error "gufo's NemoChonk extension reads the safetensors checkpoint, not a GGUF: $(basename "$model")"
-        log_info "Serve the model directory llm lists instead: ./llm models"
-        return 1
-    fi
-
     # The solver owns the bias: it is the one that knows the family, and the
     # default is family-specific.
     PROFILE_BIAS="${SOLVER_GUFO_BIAS:-${LLM_BIAS:-context}}"
@@ -132,8 +124,19 @@ engine_solve_gufo() {
         case "$PROFILE_FAMILY" in
             qwen|qwen-flash-next|inkling2) PROFILE_MMPROJ="$mmproj" ;;
             *)
-                log_error "gufo vision is available for the Qwen and Inkling families only; $PROFILE_FAMILY has no image path"
-                return 1
+                # A projector beside the model is only a request when --vision
+                # asked for it. Several releases ship one (NemoChonk's is not
+                # read by the extension) and discovery must not refuse a run
+                # over a file it will not use.
+                case "${LLM_VISION:-auto}" in
+                    on|true|1)
+                        log_error "gufo vision is available for the Qwen and Inkling families only; $PROFILE_FAMILY has no image path"
+                        return 1
+                        ;;
+                    *)
+                        log_warn "gufo has no image path for family $PROFILE_FAMILY; ignoring $(basename "$mmproj")"
+                        ;;
+                esac
                 ;;
         esac
     else

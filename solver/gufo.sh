@@ -35,6 +35,7 @@ _gufo_detect_family() {
             laguna.*)                  SOLVER_GUFO_FAMILY="laguna"; return 0 ;;
             deepseek2.*)               SOLVER_GUFO_FAMILY="deepseek"; return 0 ;;
             inkling2.*|inkling2_loop.*) SOLVER_GUFO_FAMILY="inkling2"; return 0 ;;
+            nemochonk.*)               SOLVER_GUFO_FAMILY="nemochonk"; return 0 ;;
         esac
     done
     name="${model,,}"
@@ -199,10 +200,23 @@ _gufo_solve_spec() {
             fi
             ;;
         nemochonk)
-            # The MTP layer is part of the checkpoint, so there is no sidecar
-            # to find: gufo drafts from it with --speculative mtp alone.
-            SOLVER_GUFO_SPEC="mtp"
-            SOLVER_GUFO_REASONS+=("MTP layer in the checkpoint")
+            # A safetensors checkpoint carries its MTP layer inside. A GGUF
+            # either has it as its last block or ships it as a separate file
+            # beside the model (mtp-<name>.gguf).
+            if [[ -d "$model" ]]; then
+                SOLVER_GUFO_SPEC="mtp"
+                SOLVER_GUFO_REASONS+=("MTP layer in the checkpoint")
+            elif (( $(gguf_get nextn_predict_layers 0) > 0 )); then
+                SOLVER_GUFO_SPEC="mtp"
+                SOLVER_GUFO_REASONS+=("embedded MTP layer")
+            elif draft=$(llm_find_sidecar "$model" mtp); then
+                SOLVER_GUFO_SPEC="mtp"
+                SOLVER_GUFO_DRAFT_MODEL="$draft"
+                SOLVER_GUFO_DRAFT_KIND="mtp"
+                SOLVER_GUFO_REASONS+=("MTP head: $(basename "$draft")")
+            else
+                SOLVER_GUFO_REASONS+=("no MTP head found; plain decode")
+            fi
             ;;
         qwen)
             if draft=$(llm_find_sidecar "$model" dflash); then
