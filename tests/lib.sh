@@ -89,6 +89,40 @@ eq "resolve by unique substring" "$(basename "$(llm_resolve_model Unique-Alpha 2
 eq "resolve a name with a space" "$(basename "$(llm_resolve_model "With Space" 2>/dev/null)")" "With Space.gguf"
 llm_resolve_model nosuchmodel >/dev/null 2>&1 && bad "unknown model resolved" || ok "unknown model fails"
 
+# A file that is in the model directory but is not a model - a drafter, a
+# projector, a later shard - is named as such and pointed at its model, rather
+# than reported as "No model matching" for a file the user can see.
+out=$(llm_resolve_model mtp-Model-Q8_0.gguf 2>&1)
+[[ "$out" == *"is an MTP drafter, not a model"* && "$out" == *"Model-UD-Q4_K_XL.gguf"* ]] \
+    && ok "a named MTP drafter is reported with the model it belongs to" \
+    || bad "MTP drafter query got: $out"
+out=$(llm_resolve_model mmproj-Model-BF16.gguf 2>&1)
+[[ "$out" == *"is an image projector, not a model"* ]] \
+    && ok "a named projector is reported as a projector" \
+    || bad "projector query got: $out"
+out=$(llm_resolve_model Model-UD-Q4_K_XL-00002-of-00002.gguf 2>&1)
+[[ "$out" == *"is a later shard"* && "$out" == *"Model-UD-Q4_K_XL-00001-of-00002.gguf"* ]] \
+    && ok "a named later shard points at the first shard" \
+    || bad "later shard query got: $out"
+
+# A safetensors checkpoint is a directory: params.json and tekken.json
+# describe the model and the shards hold its weights. Gufo's NemoChonk
+# extension reads it whole, so the directory is a model.
+mkdir -p "$M/Chonk-Checkpoint"
+printf '{"hybrid_layer_pattern":"M-EM-","dim":3072,"vocab_size":262144}\n' > "$M/Chonk-Checkpoint/params.json"
+echo '{}' > "$M/Chonk-Checkpoint/tekken.json"
+head -c 1024 /dev/zero > "$M/Chonk-Checkpoint/consolidated-00001-of-00002.safetensors"
+head -c 2048 /dev/zero > "$M/Chonk-Checkpoint/consolidated-00002-of-00002.safetensors"
+llm_is_model_dir "$M/Chonk-Checkpoint" && ok "a safetensors checkpoint is a model directory" || bad "checkpoint not recognised"
+llm_is_model_dir "$M/empty" && bad "a directory without a checkpoint was a model" || ok "a plain directory is not a model"
+eq "entries include the checkpoint directory" "$(llm_model_entries | wc -l)" "6"
+eq "checkpoint bytes are the shard sum" "$(llm_model_bytes "$M/Chonk-Checkpoint")" "3072"
+eq "checkpoint base name is the directory name" "$(llm_model_base_name "$M/Chonk-Checkpoint")" "Chonk-Checkpoint"
+eq "resolve a checkpoint directory by its name" \
+    "$(basename "$(llm_resolve_model Chonk-Checkpoint 2>/dev/null)")" "Chonk-Checkpoint"
+eq "resolve a checkpoint directory by its path" \
+    "$(basename "$(llm_resolve_model "$M/Chonk-Checkpoint" 2>/dev/null)")" "Chonk-Checkpoint"
+
 # -------------------------------------------------------------- process ----
 # shellcheck source=lib/process.sh
 source "$LLM_ROOT/lib/process.sh"

@@ -20,6 +20,15 @@ source "$_GUFO_DIR/../lib/models.sh"
 _gufo_detect_family() {
     local model="$1" key name
     SOLVER_GUFO_FAMILY="unknown"
+    if [[ -d "$model" ]]; then
+        # A safetensors checkpoint carries no GGUF header. params.json is its
+        # metadata, and the hybrid layer pattern is what the extension probes
+        # to recognise the model.
+        if [[ -f "$model/params.json" ]] && grep -q '"hybrid_layer_pattern"' "$model/params.json"; then
+            SOLVER_GUFO_FAMILY="nemochonk"
+        fi
+        return 0
+    fi
     gguf_read_meta "$model" || SOLVER_GGUF=()
     for key in "${!SOLVER_GGUF[@]}"; do
         case "$key" in
@@ -34,6 +43,7 @@ _gufo_detect_family() {
         *deepseek*)   SOLVER_GUFO_FAMILY="deepseek" ;;
         *inkling*)    SOLVER_GUFO_FAMILY="inkling2" ;;
         *flash-next*) SOLVER_GUFO_FAMILY="qwen-flash-next" ;;
+        *nemochonk*)  SOLVER_GUFO_FAMILY="nemochonk" ;;
         *qwen*)       SOLVER_GUFO_FAMILY="qwen" ;;
         *glm*)        SOLVER_GUFO_FAMILY="glm" ;;
         *flint*)      SOLVER_GUFO_FAMILY="flint" ;;
@@ -187,6 +197,12 @@ _gufo_solve_spec() {
             else
                 SOLVER_GUFO_REASONS+=("no DSpark drafter found; plain decode")
             fi
+            ;;
+        nemochonk)
+            # The MTP layer is part of the checkpoint, so there is no sidecar
+            # to find: gufo drafts from it with --speculative mtp alone.
+            SOLVER_GUFO_SPEC="mtp"
+            SOLVER_GUFO_REASONS+=("MTP layer in the checkpoint")
             ;;
         qwen)
             if draft=$(llm_find_sidecar "$model" dflash); then
@@ -429,6 +445,11 @@ solve_gufo_config() {
     # the adapter applies it for the Laguna family alone. Reporting a value for
     # another family would describe a setting that never reaches the engine.
     [[ "$SOLVER_GUFO_FAMILY" != "laguna" ]] && SOLVER_GUFO_SPARSE="n/a"
+    # NemoChonk's runner offers a serial plan of width one, so sessions are
+    # time-sliced: more of them add memory without adding throughput.
+    if [[ "$SOLVER_GUFO_FAMILY" == "nemochonk" && "${SOLVER_GUFO_SESSIONS:-1}" -gt 1 ]]; then
+        SOLVER_GUFO_REASONS+=("NemoChonk plans one session at a time; --sessions $SOLVER_GUFO_SESSIONS is untested and time-sliced")
+    fi
     SOLVER_GUFO_REASONS+=("context: $( ((SOLVER_GUFO_CTX>0)) && echo "$SOLVER_GUFO_CTX" || echo native )")
     return 0
 }

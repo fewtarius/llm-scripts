@@ -452,6 +452,46 @@ engine_render_gufo || true
 argv_pair "--mmproj" "$INKLING_PROJECTOR"
 check "gufo: renders --mmproj for an Inkling 2 projector" $?
 
+# NemoChonk is a safetensors checkpoint directory, not a GGUF. The MTP layer is
+# part of the checkpoint, so gufo drafts from --speculative mtp alone and no
+# drafter path is rendered. The extension has no image path and no cache
+# switch.
+CHONK="$SANDBOX/models/NemoChonk-Nano-95B-A7B-Preview"
+mkdir -p "$CHONK"
+printf '{"hybrid_layer_pattern":"M-EM-","dim":3072,"vocab_size":262144}\n' > "$CHONK/params.json"
+echo '{}' > "$CHONK/tekken.json"
+head -c 4096 /dev/zero > "$CHONK/consolidated-00001-of-00001.safetensors"
+LLM_VISION=auto LLM_SPARSE_ATTN=auto LLM_SESSIONS=1
+unset LLM_BIAS LLM_KV_CACHE LLM_CTX LLM_SPEC
+profile_reset
+engine_solve_gufo "$CHONK" || true
+[[ "$PROFILE_FAMILY" == "nemochonk" ]]; check "gufo: a safetensors checkpoint is the NemoChonk family" $?
+[[ "$PROFILE_SPEC" == "mtp" ]]; check "gufo: NemoChonk drafts with its own MTP layer" $?
+[[ -z "$PROFILE_DRAFT_MODEL" ]]; check "gufo: NemoChonk has no separate draft file" $?
+[[ -z "$PROFILE_MMPROJ" && "$PROFILE_ARCH" == "safetensors" ]]
+check "gufo: NemoChonk is a text-only safetensors checkpoint" $?
+[[ "$PROFILE_KV_CACHE" == "f16" ]]; check "gufo: NemoChonk has no KV switch, so f16" $?
+engine_render_gufo || true
+argv_pair "--speculative" "mtp"; check "gufo: renders --speculative mtp for NemoChonk" $?
+! argv_has "--mtp-model"; check "gufo: renders no --mtp-model for NemoChonk" $?
+
+# Its runner plans one session at a time, so a higher count is worth saying.
+LLM_SESSIONS=2
+profile_reset
+engine_solve_gufo "$CHONK" || true
+[[ "${PROFILE_REASONS[*]}" == *"time-sliced"* ]]
+check "gufo: NemoChonk warns that extra sessions are time-sliced" $?
+LLM_SESSIONS=1
+
+# A GGUF of the same model is not something the extension can load: it reads
+# the checkpoint directory, and a GGUF would fail at load with a tensor error.
+CHONK_GGUF="$SANDBOX/models/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"
+: > "$CHONK_GGUF"
+export FIXTURE_JSON='{}'
+profile_reset
+! engine_solve_gufo "$CHONK_GGUF" 2>/dev/null
+check "gufo: a NemoChonk GGUF is refused" $?
+
 # --------------------------------------------------------------- llama ------
 QWEN="$SANDBOX/models/Qwen3.6-Test-UD-Q4_K_XL.gguf"
 : > "$QWEN"

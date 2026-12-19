@@ -94,11 +94,23 @@ engine_solve_gufo() {
 
     solve_gufo_config "$model"
 
+    # NemoChonk is a safetensors checkpoint: the extension reads the model
+    # directory, and a GGUF of the same name is not something it can load.
+    if [[ "$SOLVER_GUFO_FAMILY" == "nemochonk" && ! -d "$model" ]]; then
+        log_error "gufo's NemoChonk extension reads the safetensors checkpoint, not a GGUF: $(basename "$model")"
+        log_info "Serve the model directory llm lists instead: ./llm models"
+        return 1
+    fi
+
     # The solver owns the bias: it is the one that knows the family, and the
     # default is family-specific.
     PROFILE_BIAS="${SOLVER_GUFO_BIAS:-${LLM_BIAS:-context}}"
     PROFILE_FAMILY="$SOLVER_GUFO_FAMILY"
-    PROFILE_ARCH=$(gguf_arch "$model")
+    if [[ -d "$model" ]]; then
+        PROFILE_ARCH="safetensors"
+    else
+        PROFILE_ARCH=$(gguf_arch "$model")
+    fi
     PROFILE_CTX="$SOLVER_GUFO_CTX"
     PROFILE_SESSIONS="$SOLVER_GUFO_SESSIONS"
     PROFILE_KV_CACHE="$SOLVER_GUFO_KV_CACHE"
@@ -172,11 +184,16 @@ engine_render_gufo() {
             PROFILE_ARGS+=(--speculative dspark --dspark-model "$PROFILE_DRAFT_MODEL")
             ;;
         mtp)
-            if [[ -z "$PROFILE_DRAFT_MODEL" ]]; then
+            if [[ -n "$PROFILE_DRAFT_MODEL" ]]; then
+                PROFILE_ARGS+=(--speculative mtp --mtp-model "$PROFILE_DRAFT_MODEL")
+            elif [[ "$PROFILE_FAMILY" == "nemochonk" ]]; then
+                # The MTP layer is part of the checkpoint; there is no draft
+                # file to name, and gufo drafts from the model itself.
+                PROFILE_ARGS+=(--speculative mtp)
+            else
                 log_error "no MTP head for $(basename "$PROFILE_MODEL"); install one or use --spec off"
                 return 1
             fi
-            PROFILE_ARGS+=(--speculative mtp --mtp-model "$PROFILE_DRAFT_MODEL")
             ;;
         off) ;;
         *)
