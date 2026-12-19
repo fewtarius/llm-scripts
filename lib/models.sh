@@ -17,6 +17,16 @@ llm_is_shard() { [[ "$(basename "$1")" =~ ^.*-[0-9]{5}-of-[0-9]{5}\.gguf$ ]]; }
 llm_is_first_shard() { [[ "$(basename "$1")" =~ ^.*-00001-of-[0-9]{5}\.gguf$ ]]; }
 llm_is_later_shard() { llm_is_shard "$1" && ! llm_is_first_shard "$1"; }
 
+# A checkpoint can also be a directory of safetensors shards. Gufo's
+# NemoChonk extension reads Mistral's released checkpoint this way: params.json
+# and tekken.json describe the model and the shards hold its weights, so the
+# directory is the model.
+llm_is_model_dir() {
+    local dir="$1"
+    [[ -d "$dir" && -f "$dir/params.json" && -f "$dir/tekken.json" ]] || return 1
+    [[ -n "$(find -L "$dir" -maxdepth 1 -name '*.safetensors' -type f -print -quit 2>/dev/null)" ]]
+}
+
 # Drafters, projectors and adapter sidecars are not standalone models.
 llm_is_sidecar() {
     local base
@@ -29,6 +39,10 @@ llm_is_sidecar() {
 
 llm_model_files() {
     local first="$1" base dir f
+    if [[ -d "$first" ]]; then
+        find -L "$first" -maxdepth 1 -name '*.safetensors' -type f 2>/dev/null | sort
+        return 0
+    fi
     if ! llm_is_shard "$first"; then
         printf '%s\n' "$first"
         return 0
@@ -56,6 +70,10 @@ llm_model_bytes() {
 # Strip the shard, quant and -UD segments from a filename.
 llm_model_base_name() {
     local base
+    if [[ -d "$1" ]]; then
+        basename "$1"
+        return 0
+    fi
     base=$(basename "$1")
     base="${base%.gguf}"
     if [[ "$base" =~ ^(.*)-[0-9]{5}-of-[0-9]{5}$ ]]; then
@@ -75,16 +93,74 @@ llm_model_entries() {
     # keep them discoverable without moving them; `-type f` alone matches the
     # link's own type, so those models were silently invisible.
     while IFS= read -r f; do
+        if [[ -d "$f" ]]; then
+            llm_is_model_dir "$f" && printf '%s\n' "$f"
+            continue
+        fi
         llm_is_later_shard "$f" && continue
         llm_is_sidecar "$f" && continue
         printf '%s\n' "$f"
-    done < <(find -L "$dir" -maxdepth 1 -name '*.gguf' -type f 2>/dev/null | sort)
+    done < <( { find -L "$dir" -maxdepth 1 -name '*.gguf' -type f 2>/dev/null
+                find -L "$dir" -mindepth 1 -maxdepth 1 -type d 2>/dev/null
+              } | sort)
+}
+
+# A name that is in the model directory but is not a model: a later shard, a
+# drafter, a projector. Saying which model it belongs to is more use than "no
+# model matching", which reads as a discovery failure for a file the user can
+# see. Returns 0 when it explained the query.
+llm_sidecar_hint() {
+    local query="$1" dir="$2"
+    local q file="" base lc what="" entry blc owner owners=() f
+    q="$(basename "$query")"
+    for f in "$dir/$q" "$dir/MTP/$q" "$dir/$q.gguf" "$dir/MTP/$q.gguf"; do
+        [[ -f "$f" ]] || continue
+        file="$f"
+        break
+    done
+    [[ -n "$file" ]] || return 1
+
+    base="$(basename "$file")"
+    if llm_is_later_shard "$file"; then
+        log_error "'$base' is a later shard, not a model"
+        owner=$(printf '%s' "$base" | sed -E 's/-[0-9]{5}-of-([0-9]{5})\.gguf$/-00001-of-\1.gguf/')
+        log_info "The first shard is: $owner"
+        return 0
+    fi
+
+    lc="${base,,}"
+    case "$lc" in
+        mtp-*|*-mtp*)     what="an MTP drafter" ;;
+        *dflash*)         what="a DFlash drafter" ;;
+        *dspark*)         what="a DSpark drafter" ;;
+        mmproj*|*mmproj*) what="an image projector" ;;
+    esac
+    if [[ -z "$what" ]]; then
+        return 1
+    fi
+    log_error "'$base' is $what, not a model"
+
+    while IFS= read -r entry; do
+        blc="$(llm_model_base_name "$entry")"
+        blc="${blc,,}"
+        [[ -n "$blc" && "$lc" == *"$blc"* ]] && owners+=("$(basename "$entry")")
+    done < <(llm_model_entries "$dir")
+    case ${#owners[@]} in
+        0) ;;
+        1) log_info "Serve the model it belongs to: ${owners[0]}" ;;
+        *)
+            log_info "Serve the model it belongs to:"
+            for owner in "${owners[@]}"; do log_info "  $owner"; done
+            ;;
+    esac
+    return 0
 }
 
 # Resolve a path, an exact basename, or a unique substring to a model path.
 llm_resolve_model() {
     local query="$1" dir="${2:-$LLM_MODEL_DIR}"
-    if [[ -f "$query" ]]; then
+    [[ "$query" == */ && ${#query} -gt 1 ]] && query="${query%/}"
+    if [[ -f "$query" ]] || llm_is_model_dir "$query"; then
         realpath "$query"
         return 0
     fi
@@ -102,6 +178,7 @@ llm_resolve_model() {
     done
     case ${#matches[@]} in
         0)
+            llm_sidecar_hint "$query" "$dir" && return 1
             log_error "No model matching '$query' in $dir"
             return 1
             ;;
