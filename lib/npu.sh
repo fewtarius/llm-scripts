@@ -132,3 +132,44 @@ npu_summary() {
     fi
     echo "$out"
 }
+
+#: The designs an extension opens for one modality. gufo's --npu has no
+#: fallback: an extension that cannot find its design fails at load, so a
+#: build missing one cannot serve that modality.
+npu_modality_designs() {
+    case "$1" in
+        asr)       printf 'bfpgemm q8gemm qwen3dec qwen3pre' ;;
+        tts)       printf 'bfpgemm qwen3dec' ;;
+        embedding) printf 'bfpgemm' ;;
+        *) return 1 ;;
+    esac
+}
+
+#: Designs of one modality that the build manifest does not list.
+npu_modality_missing() {
+    local manifest="$1" modality="$2" design
+    for design in $(npu_modality_designs "$modality"); do
+        grep -q "^${design}/" "$manifest" 2>/dev/null || printf '%s\n' "$design"
+    done
+}
+
+#: One line saying why the NPU cannot serve a modality here, empty when it
+#: can. The designs are compiled in at build time, so a build made without
+#: XRT or IRON is the common blocker and is named rather than reported as a
+#: generic unavailable.
+npu_blocker() {
+    local manifest="$1" modality="$2" missing
+    npu_present || { printf 'no XDNA device'; return 0; }
+    npu_xrt_ready || { printf 'XRT missing (llm npu --install)'; return 0; }
+    npu_memlock_unlimited || { printf 'memlock limited (log in again after llm npu --install)'; return 0; }
+    if [[ -z "$manifest" || ! -r "$manifest" ]]; then
+        printf 'the build has no NPU designs (llm build --engine gufo)'
+        return 0
+    fi
+    missing=$(npu_modality_missing "$manifest" "$modality" | tr '\n' ' ')
+    if [[ -n "$missing" ]]; then
+        printf 'designs missing from the build: %s(llm build --engine gufo)' "$missing"
+        return 0
+    fi
+    printf ''
+}

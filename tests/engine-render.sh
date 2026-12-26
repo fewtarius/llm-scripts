@@ -533,6 +533,124 @@ check "gufo: --vision on a family with no image path is refused" $?
 rm -f "$CHONK_MMPROJ"
 LLM_VISION=auto
 
+# Modality models. A checkpoint whose config.json names a speech or embedding
+# architecture is an extension's model: gufo serves it on its own subcommand,
+# and those subcommands share none of the text server's flags. Dispatch is by
+# the checkpoint, because gufo has no flag that selects the extension.
+EMBEDDING_MODEL="$SANDBOX/models/embeddinggemma-2-300m"
+mkdir -p "$EMBEDDING_MODEL"
+printf '{"architectures":["EmbeddingGemma2Model"],"model_type":"embedding_gemma2"}\n' > "$EMBEDDING_MODEL/config.json"
+head -c 4096 /dev/zero > "$EMBEDDING_MODEL/model-00001-of-00001.safetensors"
+ASR_MODEL="$SANDBOX/models/Qwen3-ASR-1.7B"
+mkdir -p "$ASR_MODEL"
+printf '{"architectures":["Qwen3ASRModel"],"model_type":"qwen3_asr"}\n' > "$ASR_MODEL/config.json"
+head -c 4096 /dev/zero > "$ASR_MODEL/model-00001-of-00001.safetensors"
+TTS_MODEL="$SANDBOX/models/Qwen3-TTS-1.7B"
+mkdir -p "$TTS_MODEL"
+printf '{"architectures":["Qwen3TTSModel"],"model_type":"qwen3_tts"}\n' > "$TTS_MODEL/config.json"
+head -c 4096 /dev/zero > "$TTS_MODEL/model-00001-of-00001.safetensors"
+
+# The NPU host probes are the only state this section reads. Stub the three of
+# them so the decision is tested and not this machine's driver state; the
+# blocker's own manifest check stays real.
+STUB_NPU_BLOCKER=""
+# shellcheck disable=SC2317
+npu_present()           { [[ "${STUB_NPU_BLOCKER:-}" != *XDNA* ]]; }
+# shellcheck disable=SC2317
+npu_xrt_ready()         { [[ "${STUB_NPU_BLOCKER:-}" != *XRT* ]]; }
+# shellcheck disable=SC2317
+npu_memlock_unlimited() { [[ "${STUB_NPU_BLOCKER:-}" != *memlock* ]]; }
+
+LLM_BUILD_DIR="$SANDBOX/build"
+mkdir -p "$LLM_BUILD_DIR/gufo"
+printf 'bfpgemm/a.xclbin\nq8gemm/a.xclbin\nqwen3dec/a.xclbin\nqwen3pre/a.xclbin\n' \
+    > "$LLM_BUILD_DIR/gufo/npu-artifacts.txt"
+
+unset LLM_NPU LLM_CTX LLM_SESSIONS LLM_KV_CACHE LLM_SPEC LLM_BIAS LLM_MMPROJ
+LLM_VISION=auto LLM_SPARSE_ATTN=auto
+profile_reset
+engine_solve_gufo "$EMBEDDING_MODEL" || true
+[[ "$PROFILE_MODALITY" == "embedding" ]]
+check "gufo: model_type embedding_gemma2 is the embedding modality" $?
+[[ "$PROFILE_FAMILY" == "embeddinggemma-2" ]]
+check "gufo: the embedding model names its family" $?
+engine_render_gufo || true
+[[ "${PROFILE_ARGS[0]}" == "serve" && "${PROFILE_ARGS[1]}" == "embedding" ]]
+check "gufo: an embedding model renders serve embedding" $?
+! argv_has "--sessions"; check "gufo: an embedding run renders no --sessions" $?
+! argv_has "--context"; check "gufo: an embedding run renders no --context" $?
+! argv_has "--speculative"; check "gufo: an embedding run renders no --speculative" $?
+[[ "$PROFILE_NPU" == "on" ]]; check "gufo: an embedding model turns the NPU on" $?
+argv_has "--npu"; check "gufo: the embedding run renders --npu" $?
+
+# The speech subcommands do take a context, and it is dropped at 0 so the
+# engine's own default stands.
+profile_reset
+engine_solve_gufo "$ASR_MODEL" || true
+[[ "$PROFILE_MODALITY" == "asr" ]]; check "gufo: model_type qwen3_asr is the asr modality" $?
+engine_render_gufo || true
+[[ "${PROFILE_ARGS[1]}" == "asr" ]]; check "gufo: an asr model renders serve asr" $?
+! argv_has "--context"; check "gufo: asr renders no --context at native context" $?
+LLM_CTX=2048
+profile_reset
+engine_solve_gufo "$ASR_MODEL" || true
+engine_render_gufo || true
+argv_pair "--context" "2048"; check "gufo: asr renders --context when asked" $?
+unset LLM_CTX
+
+profile_reset
+engine_solve_gufo "$TTS_MODEL" || true
+engine_render_gufo || true
+[[ "${PROFILE_ARGS[1]}" == "tts" ]]; check "gufo: model_type qwen3_tts renders serve tts" $?
+
+# The NPU is a modality feature. A text model has no NPU path, so --npu on is
+# refused instead of silently ignored.
+LLM_NPU=on
+profile_reset
+! engine_solve_gufo "$LAGUNA" 2>/dev/null
+check "gufo: --npu on a text model is refused" $?
+profile_reset
+engine_solve_gufo "$EMBEDDING_MODEL" || true
+engine_render_gufo || true
+argv_has "--npu"; check "gufo: --npu on an embedding model renders --npu" $?
+LLM_NPU=off
+profile_reset
+engine_solve_gufo "$EMBEDDING_MODEL" || true
+[[ "$PROFILE_NPU" == "off" ]]; check "gufo: --npu off reaches the profile" $?
+engine_render_gufo || true
+! argv_has "--npu"; check "gufo: --npu off renders no --npu" $?
+unset LLM_NPU
+
+# auto falls back with a reason rather than failing: a machine without the
+# device, XRT, or a build carrying the designs still serves on the CPU.
+STUB_NPU_BLOCKER="XRT missing (llm npu --install)"
+profile_reset
+engine_solve_gufo "$EMBEDDING_MODEL" || true
+[[ "$PROFILE_NPU" == "off" ]]
+check "gufo: a blocked NPU falls back to off in auto mode" $?
+[[ "${PROFILE_REASONS[*]}" == *"XRT missing"* ]]
+check "gufo: the profile says why the NPU is off" $?
+engine_render_gufo || true
+! argv_has "--npu"; check "gufo: a blocked NPU renders no --npu" $?
+
+# An explicit --npu on is a request: a blocker has to fail the run.
+LLM_NPU=on
+profile_reset
+! engine_solve_gufo "$EMBEDDING_MODEL" 2>/dev/null
+check "gufo: --npu on fails when the NPU cannot be used" $?
+unset LLM_NPU
+STUB_NPU_BLOCKER=""
+
+# The designs are compiled in: a build past a provider change without the NPU
+# reports them rather than rendering a subcommand that fails at load.
+LLM_BUILD_DIR="$SANDBOX/build-empty"
+profile_reset
+engine_solve_gufo "$ASR_MODEL" || true
+engine_render_gufo || true
+[[ "$PROFILE_NPU" == "off" ]] && ! argv_has "--npu"
+check "gufo: an empty build manifest disables the NPU" $?
+LLM_BUILD_DIR="$SANDBOX/build"
+
 # --------------------------------------------------------------- llama ------
 QWEN="$SANDBOX/models/Qwen3.6-Test-UD-Q4_K_XL.gguf"
 : > "$QWEN"
@@ -566,7 +684,7 @@ argv_pair "--mmproj" "$PROJECTOR_L"; check "llama: renders --mmproj for a discov
 
 # JSON contract
 json=$(profile_emit_json)
-python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["engine"]=="llama.cpp"; assert d["context"]==32768; assert isinstance(d["args"], list); assert d["mmproj"].endswith("mmproj-Qwen3.6-Test-BF16.gguf")' <<< "$json"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["engine"]=="llama.cpp"; assert d["context"]==32768; assert isinstance(d["args"], list); assert d["mmproj"].endswith("mmproj-Qwen3.6-Test-BF16.gguf"); assert d["modality"]=="llm"; assert d["npu"]=="n/a"' <<< "$json"
 check "profile: JSON is valid and carries the resolved values" $?
 
 echo ""

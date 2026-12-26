@@ -53,6 +53,8 @@ emits text or JSON.
 |---|---|
 | `MODEL`, `MODEL_NAME`, `MODEL_BYTES` | Resolved first shard and size |
 | `ENGINE`, `BACKEND` | Selected engine and backend |
+| `MODALITY` | `llm`, `asr`, `tts`, `embedding`: the gufo subcommand that serves it |
+| `NPU` | `on`, `off`, `n/a`: the XDNA NPU switch |
 | `CTX` | Context tokens, 0 = engine native |
 | `SESSIONS` | Concurrent sessions |
 | `KV_CACHE` | `f16`, `q8_0`, `q4_0` (llama uses `k/v` form) |
@@ -126,6 +128,27 @@ The gufo adapter also renders `--served-model-name` for the GGUF's own name and
 for the file's model names. Without it the served ID is whatever the GGUF says,
 and a client configured with the file name that `llm profile` prints is
 answered `model_not_found`.
+
+### Modalities
+
+gufo has one server per modality and no flag selects the extension, so the
+runner dispatches on the checkpoint's own `config.json` `model_type`
+(`llm_model_modality`): `qwen3_asr`, `qwen3_tts` and `embedding_gemma2` render
+`serve asr`, `serve tts` and `serve embedding`. A GGUF is always text. Each
+modality extension keys on the same `model_type`, so the dispatch cannot
+disagree with the engine.
+
+Those subcommands share none of the text server's flags: no `--sessions`, no
+`--speculative`, no cache tiers, and embedding has no `--context`. The
+adapter renders their narrower set and the profile omits the text fields.
+llama.cpp has no modality path and is refused before a profile is built.
+
+`--npu` is a modality feature. The compiled designs back the embedding, speech
+recognition and speech synthesis extensions; no text extension has an NPU
+path, so `--npu on` for a text model is an error. `auto` turns it on when a
+device, XRT, an unlimited memlock and the designs named in
+`build/gufo/npu-artifacts.txt` are all present, and otherwise states which one
+is missing in the profile reasoning. `lib/npu.sh` owns the design list.
 
 ## Model naming rules
 

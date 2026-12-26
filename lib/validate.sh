@@ -93,6 +93,7 @@ validate_settings() {
     validate_enum "restart" "${LLM_RESTART:-}" on off >/dev/null || true
     validate_enum "load mode" "${LLM_LOAD_MODE:-}" auto none mmap mlock dio >/dev/null || true
     validate_enum "fit" "${LLM_FIT:-}" on off >/dev/null || true
+    validate_enum "npu" "${LLM_NPU:-}" auto on off >/dev/null || true
 
     if [[ -n "${LLM_MMPROJ:-}" ]]; then
         if [[ ! -f "$LLM_MMPROJ" ]]; then
@@ -123,6 +124,9 @@ validate_settings() {
                 ;;
         esac
     else
+        if [[ -n "${LLM_NPU:-}" && "${LLM_NPU}" != "off" ]]; then
+            _invalid "the XDNA NPU is a gufo feature; llama.cpp has no NPU path"
+        fi
         local t
         if [[ -n "${LLM_KV_CACHE:-}" ]]; then
             local ok=1

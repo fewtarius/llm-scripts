@@ -19,12 +19,40 @@ llm_is_later_shard() { llm_is_shard "$1" && ! llm_is_first_shard "$1"; }
 
 # A checkpoint can also be a directory of safetensors shards. Gufo's
 # NemoChonk extension reads Mistral's released checkpoint this way: params.json
-# and tekken.json describe the model and the shards hold its weights, so the
-# directory is the model.
+# and tekken.json describe the model and the shards hold its weights. The
+# modality extensions read HuggingFace's layout instead, where config.json
+# describes the model. Either way the directory is the model.
 llm_is_model_dir() {
     local dir="$1"
-    [[ -d "$dir" && -f "$dir/params.json" && -f "$dir/tekken.json" ]] || return 1
+    [[ -d "$dir" && ( -f "$dir/params.json" || -f "$dir/config.json" ) ]] || return 1
     [[ -n "$(find -L "$dir" -maxdepth 1 -name '*.safetensors' -type f -print -quit 2>/dev/null)" ]]
+}
+
+# The modality a model serves, which is also the gufo subcommand that runs
+# it. gufo has one server per modality and picks none of them from the
+# checkpoint, so the runner reads the checkpoint's own config.json instead of
+# asking for a flag. Each modality extension keys on the same model_type:
+# qwen3_asr/config.cpp and embedding_gemma2/config.cpp reject a checkpoint
+# whose value does not match, so this cannot disagree with the engine. A
+# GGUF is always a text model; every modality extension reads safetensors.
+llm_model_modality() {
+    local model="$1" cfg="$1/config.json" type
+    [[ -d "$model" && -f "$cfg" ]] || { printf 'llm'; return 0; }
+    type=$(python3 - "$cfg" <<'PY' 2>/dev/null
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        print(json.load(f).get("model_type") or "")
+except Exception:
+    print("")
+PY
+    )
+    case "$type" in
+        qwen3_asr)        printf 'asr' ;;
+        qwen3_tts)        printf 'tts' ;;
+        embedding_gemma2) printf 'embedding' ;;
+        *)                printf 'llm' ;;
+    esac
 }
 
 # Drafters, projectors and adapter sidecars are not standalone models.
@@ -319,7 +347,7 @@ llm_resolve_projector() {
 }
 
 llm_list_models() {
-    local f size_gib entries
+    local f size_gib entries modality
     printf '\n%s\n\n' "${CYAN}Models in $LLM_MODEL_DIR${NC}"
     if [[ ! -d "$LLM_MODEL_DIR" ]]; then
         log_warn "Model directory does not exist: $LLM_MODEL_DIR"
@@ -338,7 +366,10 @@ llm_list_models() {
     fi
     while IFS= read -r f; do
         size_gib=$(llm_model_bytes "$f")
-        printf '  %-68s %6.1f GiB\n' "$(basename "$f")" "$(awk -v b="$size_gib" 'BEGIN{print b/1073741824}')"
+        modality=$(llm_model_modality "$f")
+        [[ "$modality" == "llm" ]] && modality=""
+        printf '  %-60s %6.1f GiB  %s\n' "$(basename "$f")" \
+            "$(awk -v b="$size_gib" 'BEGIN{print b/1073741824}')" "$modality"
     done < <(llm_model_entries)
     printf '\n'
 }

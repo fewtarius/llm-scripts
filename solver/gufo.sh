@@ -16,6 +16,8 @@ _GUFO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$_GUFO_DIR/../lib/gguf.sh"
 # shellcheck source=lib/models.sh
 source "$_GUFO_DIR/../lib/models.sh"
+# shellcheck source=lib/npu.sh
+source "$_GUFO_DIR/../lib/npu.sh"
 
 _gufo_detect_family() {
     local model="$1" key name
@@ -59,6 +61,71 @@ _gufo_drafter_usable() {
     fi
     SOLVER_GUFO_DRAFTER_REJECT="$reason"
     return 1
+}
+
+# The NPU is a modality feature. The designs gufo compiles are the embedding,
+# speech-recognition and speech-synthesis towers; no text extension has an
+# NPU path, so a text model asking for one is a mistake and not a no-op.
+#
+# The decision is made here rather than in the adapter because readiness is
+# not a property of the model: no device, no XRT, a limited memlock or a
+# build past a provider change without the designs all mean the switch cannot
+# reach the engine. Each of those names itself in the reason.
+_gufo_solve_npu() {
+    local modality="$1" request="${LLM_NPU:-auto}" manifest blocker
+    SOLVER_GUFO_NPU="off"
+    if [[ "$modality" == "llm" ]]; then
+        SOLVER_GUFO_NPU="n/a"
+        if [[ "$request" == "on" ]]; then
+            SOLVER_GUFO_NPU_ERROR="no NPU design serves a text model; the designs are the embedding, speech-recognition and speech-synthesis towers"
+            return 1
+        fi
+        return 0
+    fi
+    if [[ "$request" == "off" ]]; then
+        SOLVER_GUFO_REASONS+=("NPU off (--npu off)")
+        return 0
+    fi
+    manifest="${LLM_BUILD_DIR:-${LLM_ROOT:-}/build}/gufo/npu-artifacts.txt"
+    blocker=$(npu_blocker "$manifest" "$modality")
+    if [[ -n "$blocker" ]]; then
+        if [[ "$request" == "on" ]]; then
+            SOLVER_GUFO_NPU_ERROR="NPU cannot serve $modality: $blocker"
+            return 1
+        fi
+        SOLVER_GUFO_REASONS+=("NPU off: $blocker")
+        return 0
+    fi
+    SOLVER_GUFO_NPU="on"
+    SOLVER_GUFO_REASONS+=("NPU on (--npu $request)")
+    return 0
+}
+
+# What the profile says about a modality that is not a text model. The
+# subcommands share none of the text policy: no speculation, no KV choice, no
+# sparse attention, no cache tiers, one session, no bias.
+_gufo_solve_modality() {
+    local modality="$1"
+    SOLVER_GUFO_MODALITY="$modality"
+    SOLVER_GUFO_NPU="off"
+    SOLVER_GUFO_NPU_ERROR=""
+    SOLVER_GUFO_SESSIONS=1
+    SOLVER_GUFO_KV_CACHE=""
+    SOLVER_GUFO_SPEC="off"
+    SOLVER_GUFO_DRAFT_MODEL=""
+    SOLVER_GUFO_DRAFT_KIND=""
+    SOLVER_GUFO_SPARSE="n/a"
+    SOLVER_GUFO_CACHE_DISK=""
+    SOLVER_GUFO_BIAS="n/a"
+    case "$modality" in
+        asr)       SOLVER_GUFO_FAMILY="qwen3-asr" ;;
+        tts)       SOLVER_GUFO_FAMILY="qwen3-tts" ;;
+        embedding) SOLVER_GUFO_FAMILY="embeddinggemma-2" ;;
+    esac
+    SOLVER_GUFO_REASONS+=("modality: $modality (gufo serve $modality)")
+    _gufo_solve_npu "$modality"
+    [[ -n "$SOLVER_GUFO_NPU_ERROR" ]] && return 1
+    return 0
 }
 
 # Select the drafter of one speculative kind, whatever the family would have
@@ -337,12 +404,22 @@ _gufo_solve_cache_disk() {
 solve_gufo_config() {
     local model="$1"
     SOLVER_GUFO_REASONS=()
-    _gufo_detect_family "$model"
+    SOLVER_GUFO_MODALITY="$(llm_model_modality "$model")"
+    SOLVER_GUFO_NPU_ERROR=""
+    SOLVER_GUFO_NPU="n/a"
 
     SOLVER_GUFO_CTX="${LLM_CTX:-0}"
     SOLVER_GUFO_SESSIONS="${LLM_SESSIONS:-1}"
     SOLVER_GUFO_KV_CACHE="${LLM_KV_CACHE:-f16}"
     SOLVER_GUFO_SPARSE="${LLM_SPARSE_ATTN:-auto}"
+
+    if [[ "$SOLVER_GUFO_MODALITY" != "llm" ]]; then
+        _gufo_solve_modality "$SOLVER_GUFO_MODALITY"
+        return $?
+    fi
+    _gufo_detect_family "$model"
+    _gufo_solve_npu "llm"
+    [[ -n "$SOLVER_GUFO_NPU_ERROR" ]] && return 1
 
     _gufo_solve_spec "$model"
     _gufo_solve_cache_disk "$model"

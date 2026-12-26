@@ -20,6 +20,8 @@ profile_reset() {
     PROFILE_MODEL_BYTES=0
     PROFILE_FAMILY=""
     PROFILE_ARCH=""
+    PROFILE_MODALITY="llm"
+    PROFILE_NPU="n/a"
     PROFILE_BACKEND=""
     PROFILE_CTX=0
     PROFILE_SESSIONS=1
@@ -77,6 +79,8 @@ profile_emit_json() {
     _json_num model_bytes "$PROFILE_MODEL_BYTES"; printf ','
     _json_str family "$PROFILE_FAMILY"; printf ','
     _json_str arch "$PROFILE_ARCH"; printf ','
+    _json_str modality "$PROFILE_MODALITY"; printf ','
+    _json_str npu "$PROFILE_NPU"; printf ','
     _json_str backend "$PROFILE_BACKEND"; printf ','
     _json_num context "$PROFILE_CTX"; printf ','
     _json_num sessions "$PROFILE_SESSIONS"; printf ','
@@ -103,22 +107,31 @@ profile_emit_text() {
     printf '%-22s %s\n' "Engine:" "$PROFILE_ENGINE"
     printf '%-22s %s\n' "Model:" "$PROFILE_MODEL_NAME"
     printf '%-22s %s\n' "Family:" "${PROFILE_FAMILY:-unknown}"
+    printf '%-22s %s\n' "Modality:" "$PROFILE_MODALITY"
+    [[ "$PROFILE_NPU" != "n/a" ]] && printf '%-22s %s\n' "NPU:" "$PROFILE_NPU"
     printf '%-22s %s\n' "Backend:" "$PROFILE_BACKEND"
     printf '%-22s %s\n' "Context:" "$( (( PROFILE_CTX > 0 )) && printf '%s' "$PROFILE_CTX" || printf 'native' )"
-    printf '%-22s %s\n' "Sessions:" "$PROFILE_SESSIONS"
-    printf '%-22s %s\n' "KV cache:" "${PROFILE_KV_CACHE:-engine default}"
-    printf '%-22s %s\n' "Speculative:" "$PROFILE_SPEC"
-    [[ -n "$PROFILE_DRAFT_MODEL" ]] && printf '%-22s %s\n' "Draft model:" "$(basename "$PROFILE_DRAFT_MODEL")"
-    [[ -n "$PROFILE_DRAFT_TOKENS" ]] && printf '%-22s %s\n' "Draft tokens:" "$PROFILE_DRAFT_TOKENS"
-    if [[ -n "$PROFILE_MMPROJ" ]]; then
-        printf '%-22s %s\n' "Vision:" "on ($(basename "$PROFILE_MMPROJ"))"
+    # A modality subcommand has none of the text server's tuning: no
+    # sessions, no speculation, no cache tiers and no bias. Printing defaults
+    # for knobs the engine never sees describes a server that is not running.
+    if [[ "$PROFILE_MODALITY" == "llm" ]]; then
+        printf '%-22s %s\n' "Sessions:" "$PROFILE_SESSIONS"
+        printf '%-22s %s\n' "KV cache:" "${PROFILE_KV_CACHE:-engine default}"
+        printf '%-22s %s\n' "Speculative:" "$PROFILE_SPEC"
+        [[ -n "$PROFILE_DRAFT_MODEL" ]] && printf '%-22s %s\n' "Draft model:" "$(basename "$PROFILE_DRAFT_MODEL")"
+        [[ -n "$PROFILE_DRAFT_TOKENS" ]] && printf '%-22s %s\n' "Draft tokens:" "$PROFILE_DRAFT_TOKENS"
+        if [[ -n "$PROFILE_MMPROJ" ]]; then
+            printf '%-22s %s\n' "Vision:" "on ($(basename "$PROFILE_MMPROJ"))"
+        else
+            printf '%-22s %s\n' "Vision:" "off"
+        fi
+        printf '%-22s %s\n' "Sparse attention:" "$PROFILE_SPARSE_ATTN"
+        [[ -n "$PROFILE_CACHE_RAM" ]] && printf '%-22s %s\n' "Cache RAM:" "$PROFILE_CACHE_RAM"
+        [[ -n "$PROFILE_CACHE_DISK" ]] && printf '%-22s %s\n' "Cache disk:" "$PROFILE_CACHE_DISK"
+        printf '%-22s %s\n' "Bias:" "$PROFILE_BIAS"
     else
-        printf '%-22s %s\n' "Vision:" "off"
+        [[ -n "$PROFILE_MMPROJ" ]] && printf '%-22s %s\n' "Audio projector:" "$(basename "$PROFILE_MMPROJ")"
     fi
-    printf '%-22s %s\n' "Sparse attention:" "$PROFILE_SPARSE_ATTN"
-    [[ -n "$PROFILE_CACHE_RAM" ]] && printf '%-22s %s\n' "Cache RAM:" "$PROFILE_CACHE_RAM"
-    [[ -n "$PROFILE_CACHE_DISK" ]] && printf '%-22s %s\n' "Cache disk:" "$PROFILE_CACHE_DISK"
-    printf '%-22s %s\n' "Bias:" "$PROFILE_BIAS"
     [[ "$PROFILE_RESTART" == "on" ]] && printf '%-22s %s\n' "Restart:" "on (after a crash)"
     printf '%-22s %s\n' "Listen:" "$PROFILE_HOST:$PROFILE_PORT"
     if [[ ${#PROFILE_MODEL_IDS[@]} -gt 0 ]]; then
@@ -190,6 +203,7 @@ llm_save_pin() {
         [[ "$PROFILE_SPARSE_ATTN" != "n/a" ]] && echo "LLM_SPARSE_ATTN=$PROFILE_SPARSE_ATTN"
         [[ -n "$PROFILE_CACHE_RAM" ]] && echo "LLM_CACHE_RAM=$PROFILE_CACHE_RAM"
         [[ -n "$PROFILE_CACHE_DISK" ]] && echo "LLM_CACHE_DISK=$PROFILE_CACHE_DISK"
+        [[ "$PROFILE_NPU" != "n/a" ]] && echo "LLM_NPU=$PROFILE_NPU"
     } > "$file" 2>/dev/null || {
         log_error "Cannot write the profile: $file"
         return 1

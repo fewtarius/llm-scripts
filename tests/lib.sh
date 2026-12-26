@@ -399,6 +399,19 @@ npu_missing=$(LLM_XRT_PREFIX="$S/xrt" bash -c "
 " 2>/dev/null)
 eq "npu reports a prefix without XRT" "$npu_missing" "missing"
 
+# The design a modality opens is read from the build manifest. A build past a
+# provider change without the NPU lists none of them and must say so.
+M="$S/npu-artifacts.txt"
+printf 'bfpgemm/a.xclbin\nq8gemm/a.xclbin\n' > "$M"
+eq "npu names the designs an embedding needs" \
+    "$(npu_modality_missing "$M" embedding | tr '\n' ' ')" ""
+eq "npu names the designs an asr run is missing" \
+    "$(npu_modality_missing "$M" asr | sort | tr '\n' ' ')" "qwen3dec qwen3pre "
+eq "npu names the designs a tts run is missing" \
+    "$(npu_modality_missing "$M" tts | tr '\n' ' ')" "qwen3dec "
+eq "npu has no design list for a text model" \
+    "$(npu_modality_designs llm || echo none)" "none"
+
 echo ""
 printf 'Summary passed=%d failed=%d\n' "$pass" "$fail"
 [[ $fail -eq 0 ]]

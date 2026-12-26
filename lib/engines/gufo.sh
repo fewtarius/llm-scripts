@@ -93,6 +93,12 @@ engine_solve_gufo() {
     PROFILE_SESSIONS="${LLM_SESSIONS:-1}"
 
     solve_gufo_config "$model"
+    PROFILE_MODALITY="$SOLVER_GUFO_MODALITY"
+    PROFILE_NPU="$SOLVER_GUFO_NPU"
+    if [[ -n "$SOLVER_GUFO_NPU_ERROR" ]]; then
+        log_error "$SOLVER_GUFO_NPU_ERROR"
+        return 1
+    fi
 
     # The solver owns the bias: it is the one that knows the family, and the
     # default is family-specific.
@@ -120,7 +126,14 @@ engine_solve_gufo() {
     # The Qwen and Inkling 2 extensions have an image path; the rest do not.
     PROFILE_MMPROJ=""
     local mmproj vision_rc=0
-    if mmproj=$(llm_resolve_projector "$model"); then
+    if [[ "$PROFILE_MODALITY" == "asr" || "$PROFILE_MODALITY" == "tts" ]]; then
+        # The audio subcommands take a projector the same way the text server
+        # does. gufo finds one it ships with; a sidecar beside the checkpoint
+        # is the only way to use any other.
+        mmproj=$(llm_resolve_projector "$model" 2>/dev/null) && PROFILE_MMPROJ="$mmproj"
+    elif [[ "$PROFILE_MODALITY" != "llm" ]]; then
+        : # embedding has no projector
+    elif mmproj=$(llm_resolve_projector "$model"); then
         case "$PROFILE_FAMILY" in
             qwen|qwen-flash-next|inkling2) PROFILE_MMPROJ="$mmproj" ;;
             *)
@@ -149,7 +162,7 @@ engine_solve_gufo() {
         log_warn "gufo auto-loads $(dirname "$model")/mmproj-BF16.gguf; --no-vision cannot override it"
     fi
 
-    if [[ "$PROFILE_FAMILY" != "laguna" && "${LLM_SPARSE_ATTN:-auto}" != "auto" ]]; then
+    if [[ "$PROFILE_MODALITY" == "llm" && "$PROFILE_FAMILY" != "laguna" && "${LLM_SPARSE_ATTN:-auto}" != "auto" ]]; then
         log_warn "sparse attention is a Laguna feature; ignoring --sparse-attn for family $PROFILE_FAMILY"
     fi
 
@@ -164,6 +177,10 @@ engine_render_gufo() {
     bin=$(gufo_binary)
     if [[ ! -x "$bin" ]]; then
         [[ "${LLM_DRY_RUN:-0}" == "1" ]] || { log_error "gufo not built at $bin"; log_info "Build it with: ./llm build --engine gufo"; return 1; }
+    fi
+    if [[ "$PROFILE_MODALITY" != "llm" ]]; then
+        _gufo_render_modality
+        return $?
     fi
 
     PROFILE_ARGS+=(serve llm --model "$PROFILE_MODEL")
@@ -227,20 +244,33 @@ engine_render_gufo() {
         PROFILE_ARGS+=(--cache-disk "$PROFILE_CACHE_DISK")
     fi
 
-    # The IDs a client may select this model by. The engine serves the GGUF's
-    # own name unless told otherwise, and a client configured with the file
-    # name (which is what `llm profile` prints) got model_not_found: 208
-    # rejections in one session, including every image request. The engine's
-    # name stays first so /v1/models and any client that already works keep
-    # the same primary ID.
+    _gufo_render_model_ids
+
+    PROFILE_ARGS+=(--host "$PROFILE_HOST" --port "$PROFILE_PORT")
+    [[ "${LLM_LOG_PROGRESS:-0}" == "1" ]] && PROFILE_ARGS+=(--log-progress)
+
+    if [[ -n "${LLM_EXTRA_ARGS:-}" ]]; then
+        local extra=()
+        read -r -a extra <<< "$LLM_EXTRA_ARGS"
+        PROFILE_ARGS+=("${extra[@]}")
+    fi
+    return 0
+}
+
+# The IDs a client may select this model by. The engine serves the GGUF's
+# own name unless told otherwise, and a client configured with the file
+# name (which is what `llm profile` prints) got model_not_found: 208
+# rejections in one session, including every image request. The engine's
+# name stays first so /v1/models and any client that already works keep
+# the same primary ID.
+_gufo_render_model_ids() {
     local -a model_ids=()
-    local model_id
+    local model_id seen=" "
     model_id=$(gguf_string general.name)
     [[ -n "$model_id" ]] && model_ids+=("$model_id")
     [[ -n "$PROFILE_MODEL_NAME" ]] && model_ids+=("$PROFILE_MODEL_NAME")
     model_id=$(llm_model_base_name "$PROFILE_MODEL")
     [[ -n "$model_id" ]] && model_ids+=("$model_id")
-    local seen=" "
     PROFILE_MODEL_IDS=()
     for model_id in "${model_ids[@]}"; do
         [[ "$seen" == *" $model_id "* ]] && continue
@@ -248,10 +278,23 @@ engine_render_gufo() {
         PROFILE_MODEL_IDS+=("$model_id")
         PROFILE_ARGS+=(--served-model-name "$model_id")
     done
+}
 
+# The modality subcommands each take their own, narrower flag set. None of
+# them has --sessions, --speculative or the cache tiers, and embedding has no
+# --context at all, so rendering the text argv for one is rejected at parse
+# time - which is why the modality is dispatched here and not in the solver.
+_gufo_render_modality() {
+    PROFILE_ARGS+=(serve "$PROFILE_MODALITY" --model "$PROFILE_MODEL")
+    case "$PROFILE_MODALITY" in
+        asr|tts)
+            (( PROFILE_CTX > 0 )) && PROFILE_ARGS+=(--context "$PROFILE_CTX")
+            [[ -n "$PROFILE_MMPROJ" ]] && PROFILE_ARGS+=(--mmproj "$PROFILE_MMPROJ")
+            ;;
+    esac
+    [[ "$PROFILE_NPU" == "on" ]] && PROFILE_ARGS+=(--npu)
+    _gufo_render_model_ids
     PROFILE_ARGS+=(--host "$PROFILE_HOST" --port "$PROFILE_PORT")
-    [[ "${LLM_LOG_PROGRESS:-0}" == "1" ]] && PROFILE_ARGS+=(--log-progress)
-
     if [[ -n "${LLM_EXTRA_ARGS:-}" ]]; then
         local extra=()
         read -r -a extra <<< "$LLM_EXTRA_ARGS"

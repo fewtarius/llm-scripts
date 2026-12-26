@@ -76,6 +76,13 @@ ${YELLOW}Speculative:${NC}
 ${YELLOW}Attention:${NC}
     --sparse-attn MODE   auto, on, off (gufo Laguna)
 
+${YELLOW}NPU:${NC}
+    --npu MODE           auto, on, off (gufo)
+    The XDNA designs back the embedding, speech-recognition and
+    speech-synthesis subcommands; no text model has an NPU path.
+    auto is on when XRT, an unlimited memlock and the built designs are
+    all in place.
+
 ${YELLOW}Vision:${NC}
     --vision             Require the model's image projector
     --no-vision          Do not load an image projector
@@ -158,6 +165,7 @@ parse_options() {
             --spec) option_value "$1" "${2-}"; LLM_SPEC="$2"; shift 2 ;;
             --draft-tokens) option_value "$1" "${2-}"; LLM_DRAFT_TOKENS="$2"; shift 2 ;;
             --sparse-attn) option_value "$1" "${2-}"; LLM_SPARSE_ATTN="$2"; shift 2 ;;
+            --npu) option_value "$1" "${2-}"; LLM_NPU="$2"; shift 2 ;;
             --vision) LLM_VISION=on; shift ;;
             --no-vision) LLM_VISION=off; shift ;;
             --mmproj) option_value "$1" "${2-}"; LLM_MMPROJ="$2"; LLM_VISION=on; shift 2 ;;
@@ -186,7 +194,7 @@ parse_options() {
     _export_if_set LLM_ENGINE LLM_BACKEND LLM_ALIAS LLM_THREADS LLM_NGL LLM_FIT \
         LLM_CTX LLM_SESSIONS LLM_KV_CACHE LLM_CACHE_TYPE_K LLM_CACHE_TYPE_V \
         LLM_CACHE_RAM LLM_CACHE_DISK LLM_UBATCH LLM_BIAS LLM_SPEC LLM_DRAFT_TOKENS \
-        LLM_SPARSE_ATTN LLM_VISION LLM_MMPROJ LLM_HOST LLM_PORT LLM_REASONING \
+        LLM_SPARSE_ATTN LLM_NPU LLM_VISION LLM_MMPROJ LLM_HOST LLM_PORT LLM_REASONING \
         LLM_REASONING_BUDGET LLM_RESTART LLM_EXTRA_ARGS
 }
 
@@ -240,6 +248,15 @@ build_profile() {
     llm_load_pin "$LLM_MODEL" || true
     resolve_engine
     validate_settings "$LLM_ENGINE"
+    # A checkpoint that declares a modality is an extension's model. Only
+    # gufo has those extensions; llama.cpp reads a GGUF and nothing else, so
+    # the run would fail at load with an unrelated message.
+    local modality
+    modality=$(llm_model_modality "$LLM_MODEL")
+    if [[ "$modality" != "llm" && "$LLM_ENGINE" != "gufo" ]]; then
+        log_error "$(basename "$LLM_MODEL") is a $modality model; llama.cpp has no $modality path, use --engine gufo"
+        exit 1
+    fi
     profile_reset
     PROFILE_RESTART="${LLM_RESTART:-off}"
     engine_solve "$LLM_MODEL" || exit 1
