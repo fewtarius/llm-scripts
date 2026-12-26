@@ -264,6 +264,34 @@ else
     fail=$((fail + 1))
 fi
 
+out=$(LLM_RESTART=banana "$LLM" profile M 2>&1)
+if (( $? != 0 )) && grep -q "restart must be one of" <<< "$out"; then
+    log_ok "rejects an unknown restart value from the environment"
+    pass=$((pass + 1))
+else
+    log_error "invalid LLM_RESTART accepted"
+    fail=$((fail + 1))
+fi
+
+# --restart is a supervisor policy, not engine argv: the profile is where it
+# shows up so a test can prove the flag reached the plan.
+out=$("$LLM" profile --restart --json M 2>/dev/null)
+if python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert d["restart"]=="on"' <<< "$out" 2>/dev/null; then
+    log_ok "--restart reaches the profile"
+    pass=$((pass + 1))
+else
+    log_error "--restart did not reach the profile"
+    fail=$((fail + 1))
+fi
+out=$("$LLM" profile --no-restart --json M 2>/dev/null)
+if python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert d["restart"]=="off"' <<< "$out" 2>/dev/null; then
+    log_ok "--no-restart reaches the profile"
+    pass=$((pass + 1))
+else
+    log_error "--no-restart did not reach the profile"
+    fail=$((fail + 1))
+fi
+
 run 2 "_exec without an engine is a usage error" _exec
 
 # ---------------------------------------------------------------------------

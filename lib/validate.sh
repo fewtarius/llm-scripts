@@ -90,6 +90,7 @@ validate_settings() {
     validate_enum "sparse attention" "${LLM_SPARSE_ATTN:-}" auto on off >/dev/null || true
     validate_enum "vision" "${LLM_VISION:-}" auto on off >/dev/null || true
     validate_enum "reasoning" "${LLM_REASONING:-}" on off auto >/dev/null || true
+    validate_enum "restart" "${LLM_RESTART:-}" on off >/dev/null || true
     validate_enum "load mode" "${LLM_LOAD_MODE:-}" auto none mmap mlock dio >/dev/null || true
     validate_enum "fit" "${LLM_FIT:-}" on off >/dev/null || true
 

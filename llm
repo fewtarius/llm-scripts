@@ -89,6 +89,8 @@ ${YELLOW}Server:${NC}
     --reasoning MODE     on, off, auto
     --reasoning-budget N Thinking token budget
     --no-reasoning-budget  Same as --reasoning-budget 0
+    --restart            Restart the server after it dies (crash, GPU fault)
+    --no-restart         Do not restart a server that already served (default)
     --extra-args "..."   Appended verbatim to the engine command
     --list-models        List models and exit (same as: llm models)
     --print-command      Print the resolved command and exit
@@ -164,6 +166,8 @@ parse_options() {
             --reasoning) option_value "$1" "${2-}"; LLM_REASONING="$2"; shift 2 ;;
             --reasoning-budget) option_value "$1" "${2-}"; LLM_REASONING_BUDGET="$2"; shift 2 ;;
             --no-reasoning-budget) LLM_REASONING_BUDGET=0; shift ;;
+            --restart) LLM_RESTART=on; shift ;;
+            --no-restart) LLM_RESTART=off; shift ;;
             --extra-args) option_value "$1" "${2-}"; LLM_EXTRA_ARGS="$2"; shift 2 ;;
             --json) LLM_JSON=1; shift ;;
             --quiet) LLM_QUIET=1; shift ;;
@@ -183,7 +187,7 @@ parse_options() {
         LLM_CTX LLM_SESSIONS LLM_KV_CACHE LLM_CACHE_TYPE_K LLM_CACHE_TYPE_V \
         LLM_CACHE_RAM LLM_CACHE_DISK LLM_UBATCH LLM_BIAS LLM_SPEC LLM_DRAFT_TOKENS \
         LLM_SPARSE_ATTN LLM_VISION LLM_MMPROJ LLM_HOST LLM_PORT LLM_REASONING \
-        LLM_REASONING_BUDGET LLM_EXTRA_ARGS
+        LLM_REASONING_BUDGET LLM_RESTART LLM_EXTRA_ARGS
 }
 
 resolve_engine() {
@@ -237,6 +241,7 @@ build_profile() {
     resolve_engine
     validate_settings "$LLM_ENGINE"
     profile_reset
+    PROFILE_RESTART="${LLM_RESTART:-off}"
     engine_solve "$LLM_MODEL" || exit 1
     engine_render || exit 1
 }

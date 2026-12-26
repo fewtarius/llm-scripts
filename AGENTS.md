@@ -81,7 +81,7 @@ emits text or JSON.
   drafter validation via `gguf_validate.py`. The tool paths can be overridden
   with `LLM_GGUF_META`, `LLM_GGUF_PLE`, `LLM_GGUF_VALIDATE` for tests.
 - `lib/process.sh`: port ownership, GPU exclusivity (by process name, not
-  command line), device settle, retry.
+  command line), device settle, retry, `--restart` supervision.
 - `lib/validate.sh`: one pass over every user-supplied setting after parsing.
   Rejects values the selected engine cannot use and lists all problems at
   once with exit 2.

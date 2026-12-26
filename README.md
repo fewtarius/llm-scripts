@@ -208,6 +208,30 @@ override with `LLM_TTM_POOL_GB`). Pool pages are released from GPU buffers but
 not handed back to the allocator, so a pool sized to the GTT window lets the GPU
 hold the entire budget in pages the host cannot see as free.
 
+## A server that dies
+
+`llm serve` does not restart a server that became ready and later exited. That
+is the safe default: a stop you asked for and a crash look the same from the
+outside, and loops on a broken configuration waste a device settle each turn.
+
+On a long-running box the device can also throw a fault the process cannot
+survive. A HIP/HSA queue abort (`HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION`,
+`HSA_STATUS_ERROR_INVALID_PACKET_FORMAT`, `event=fatal_signal`) leaves the GPU
+context poisoned, so the process has to go; only a fresh one recovers. Pass
+`--restart` to have the supervisor bring it back:
+
+```bash
+./llm serve --restart --model Qwen3.8-Flash-Next-UD-Q4_K_XL
+```
+
+With `--restart`, a server that was ready and exited non-zero is relaunched
+after `LLM_DEVICE_SETTLE_SECONDS`. Crashes in a row are capped at
+`LLM_RESTART_ATTEMPTS` (default 3); a run that stayed up for
+`LLM_RESTART_RESET_SECONDS` (default 300) counts as healthy and refills that
+budget, so a server that dies once a day restarts forever while a crash loop
+stops. Ctrl-C and `systemctl stop` are not crashes and never restart. The
+crashed run's log is rotated to `run.log.1` before the next launch.
+
 ## Layout
 
 ```
@@ -219,7 +243,7 @@ lib/
   env.sh             the only runtime environment implementation
   models.sh          discovery, sharding, drafter resolution
   gguf.sh            GGUF metadata, PLE size, drafter validation
-  process.sh         port ownership, GPU exclusivity, settle, retry
+  process.sh         port ownership, GPU exclusivity, settle, retry, restart
   validate.sh        rejects settings an engine cannot use
   profile.sh         engine-neutral profile and emission
   download.sh        HuggingFace download

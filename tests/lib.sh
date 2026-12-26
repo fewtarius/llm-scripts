@@ -262,6 +262,36 @@ LLM_DEVICE_SETTLE_SECONDS=0 LLM_LOAD_ATTEMPTS=3 \
     llm_supervise "event=listening" "$S/l.died" "$S/m.died" "$S/died.sh" >/dev/null 2>&1
 eq "supervise: a server that served is not restarted" "$(cat "$S/c.died")" "1"
 
+# --restart: a server that served and then died is restarted, bounded by
+# LLM_RESTART_ATTEMPTS consecutive crashes. A GPU queue abort poisons the
+# context, so a fresh process is the only recovery.
+echo 0 > "$S/c.restart"
+mk_stub "$S/restart.sh" "n=\$(( \$(cat $S/c.restart) + 1 )); echo \$n > $S/c.restart; echo 'event=listening'; exit 134"
+LLM_DEVICE_SETTLE_SECONDS=0 LLM_RESTART=on LLM_RESTART_ATTEMPTS=2 \
+    llm_supervise "event=listening" "$S/l.restart" "$S/m.restart" "$S/restart.sh" >/dev/null 2>&1
+eq "supervise: --restart restarts a served crash" "$(cat "$S/c.restart")" "3"
+[[ -s "$S/l.restart.1" ]]
+if [[ -s "$S/l.restart.1" ]]; then
+    ok "supervise: --restart keeps the crashed run's log"
+else
+    bad "supervise: --restart lost the crashed run's log"
+fi
+
+# A user stop is not a crash: SIGTERM (143) must not restart even when on.
+echo 0 > "$S/c.stop"
+mk_stub "$S/stop.sh" "n=\$(( \$(cat $S/c.stop) + 1 )); echo \$n > $S/c.stop; echo 'event=listening'; exit 143"
+LLM_DEVICE_SETTLE_SECONDS=0 LLM_RESTART=on LLM_RESTART_ATTEMPTS=3 \
+    llm_supervise "event=listening" "$S/l.stop" "$S/m.stop" "$S/stop.sh" >/dev/null 2>&1
+eq "supervise: --restart does not restart a user stop" "$(cat "$S/c.stop")" "1"
+
+# What never reached readiness is still a load failure, not a crash: a
+# named plan failure is not retried even with --restart on.
+echo 0 > "$S/c.refusedr"
+mk_stub "$S/refusedr.sh" "n=\$(( \$(cat $S/c.refusedr) + 1 )); echo \$n > $S/c.refusedr; echo \"Error loading model: no session fits at this context\"; exit 1"
+LLM_DEVICE_SETTLE_SECONDS=0 LLM_RESTART=on LLM_LOAD_ATTEMPTS=3 \
+    llm_supervise "event=listening" "$S/l.refusedr" "$S/m.refusedr" "$S/refusedr.sh" >/dev/null 2>&1
+eq "supervise: --restart still refuses a named load failure" "$(cat "$S/c.refusedr")" "1"
+
 # never ready, allocation failure: retried up to LLM_LOAD_ATTEMPTS, because a
 # device a previous instance fragmented can clear once it settles
 echo 0 > "$S/c.never"

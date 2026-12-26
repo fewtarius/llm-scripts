@@ -159,20 +159,45 @@ _llm_load_failure_is_transient() {
     grep -Eqi 'out of memory|outofmemory|bad_alloc|failed to allocate|cannot allocate|unable to allocate' "$log_file" 2>/dev/null
 }
 
-# Run a server in the foreground, retrying only if it never became ready.
+# Whether the supervisor restarts a server that was ready and then died.
+# Off by default: a server the user stopped by hand must stay stopped.
+_llm_restart_enabled() {
+    llm_truthy "${LLM_RESTART:-}"
+}
+
+# A stop the user asked for, not a fault. gufo exits 0 on its graceful
+# SIGINT/SIGTERM path; these codes only appear when the signal outran the
+# handler, and restarting through them would fight a Ctrl-C or systemctl stop.
+_llm_status_is_user_stop() {
+    case "$1" in
+        130|143) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# Run a server in the foreground.
 #   llm_supervise <ready-regex> <log-file> <marker-file> <argv...>
 # A process that logged readiness and later died is not restarted behind the
-# user's back.
+# user's back. With LLM_RESTART on (llm serve --restart) it is, up to
+# LLM_RESTART_ATTEMPTS consecutive crashes: a GPU queue abort poisons the
+# context, so a fresh process is the only recovery. A run that stayed up for
+# LLM_RESTART_RESET_SECONDS counts as healthy and refills that budget.
 llm_supervise() {
     local ready="$1" log_file="$2" marker="$3"
     shift 3
-    local attempts="${LLM_LOAD_ATTEMPTS:-3}"
-    local attempt status
+    local load_attempts="${LLM_LOAD_ATTEMPTS:-3}"
+    local restart_attempts="${LLM_RESTART_ATTEMPTS:-3}"
+    local restart_reset="${LLM_RESTART_RESET_SECONDS:-300}"
+    local load_attempt=1 restarts=0 status started now ran
     # Run the server with errexit suspended so a non-zero status can be
     # inspected, then restore the caller's setting. Leaving errexit on would
     # silently change how the caller behaves after this returns.
     local caller_errexit=0
     [[ $- == *e* ]] && caller_errexit=1
+    [[ "$load_attempts" =~ ^[0-9]+$ ]] || load_attempts=3
+    (( load_attempts < 1 )) && load_attempts=1
+    [[ "$restart_attempts" =~ ^[0-9]+$ ]] || restart_attempts=3
+    [[ "$restart_reset" =~ ^[0-9]+$ ]] || restart_reset=300
 
     mkdir -p "$(dirname "$log_file")" 2>/dev/null || true
     llm_rotate_log "$log_file"
@@ -183,22 +208,39 @@ llm_supervise() {
     _LLM_EXIT_MARKER="$marker"
     trap '_llm_write_exit_marker' EXIT
 
-    for (( attempt = 1; attempt <= attempts; attempt++ )); do
+    while true; do
+        started=$(date +%s)
         set +e
         "$@" 2>&1 | tee "$log_file"
         status=${PIPESTATUS[0]}
         (( caller_errexit )) && set -e
         (( status == 0 )) && return 0
         if [[ -n "$ready" ]] && grep -Eq "$ready" "$log_file" 2>/dev/null; then
+            if _llm_restart_enabled && ! _llm_status_is_user_stop "$status"; then
+                now=$(date +%s)
+                ran=$(( now - started ))
+                (( ran < 0 )) && ran=0
+                (( restart_reset > 0 && ran >= restart_reset )) && restarts=0
+                if (( restarts < restart_attempts )); then
+                    restarts=$(( restarts + 1 ))
+                    log_warn "Server exited after serving (exit ${status}); restarting (attempt ${restarts}/${restart_attempts})"
+                    _llm_write_exit_marker
+                    # Keep the crashed run's log; the next tee truncates it.
+                    llm_rotate_log "$log_file"
+                    sleep "${LLM_DEVICE_SETTLE_SECONDS:-120}"
+                    continue
+                fi
+                log_error "Server exited after serving (exit ${status}); ${restart_attempts} crashes in a row, not restarting again"
+            fi
             return "$status"
         fi
         if ! _llm_load_failure_is_transient "$log_file"; then
             log_error "Server failed during load (exit ${status}); the log reports no allocation failure, so a retry would report the same"
             return "$status"
         fi
-        (( attempt == attempts )) && return "$status"
-        log_warn "Server failed during load (exit ${status}) after an allocation failure; retrying (attempt ${attempt}/${attempts})"
+        (( load_attempt >= load_attempts )) && return "$status"
+        load_attempt=$(( load_attempt + 1 ))
+        log_warn "Server failed during load (exit ${status}) after an allocation failure; retrying (attempt ${load_attempt}/${load_attempts})"
         sleep "${LLM_DEVICE_SETTLE_SECONDS:-120}"
     done
-    return 1
 }

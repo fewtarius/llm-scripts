@@ -19,6 +19,9 @@
 #LLM_HOST=127.0.0.1
 #LLM_PORT=9090
 #LLM_SESSIONS=1
+# Restart the server after a crash (--restart). Caps and the healthy-run
+# reset are per-machine: LLM_RESTART_ATTEMPTS=3, LLM_RESTART_RESET_SECONDS=300
+#LLM_RESTART=off
 
 # Memory
 #LLM_CTX=0

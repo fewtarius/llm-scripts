@@ -35,6 +35,7 @@ profile_reset() {
     PROFILE_BIAS="context"
     PROFILE_HOST="127.0.0.1"
     PROFILE_PORT=9090
+    PROFILE_RESTART="off"
     PROFILE_ARGS=()
     PROFILE_ENV=()
     PROFILE_REASONS=()
@@ -91,6 +92,7 @@ profile_emit_json() {
     _json_str bias "$PROFILE_BIAS"; printf ','
     _json_str host "$PROFILE_HOST"; printf ','
     _json_num port "$PROFILE_PORT"; printf ','
+    _json_str restart "$PROFILE_RESTART"; printf ','
     _json_array args "${PROFILE_ARGS[@]}"; printf ','
     _json_array env "${PROFILE_ENV[@]}"; printf ','
     _json_array reasons "${PROFILE_REASONS[@]}"
@@ -117,6 +119,7 @@ profile_emit_text() {
     [[ -n "$PROFILE_CACHE_RAM" ]] && printf '%-22s %s\n' "Cache RAM:" "$PROFILE_CACHE_RAM"
     [[ -n "$PROFILE_CACHE_DISK" ]] && printf '%-22s %s\n' "Cache disk:" "$PROFILE_CACHE_DISK"
     printf '%-22s %s\n' "Bias:" "$PROFILE_BIAS"
+    [[ "$PROFILE_RESTART" == "on" ]] && printf '%-22s %s\n' "Restart:" "on (after a crash)"
     printf '%-22s %s\n' "Listen:" "$PROFILE_HOST:$PROFILE_PORT"
     if [[ ${#PROFILE_MODEL_IDS[@]} -gt 0 ]]; then
         printf '%-22s %s\n' "Served as:" "${PROFILE_MODEL_IDS[*]}"
