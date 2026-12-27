@@ -35,7 +35,22 @@ llm_stop_on_port() {
         stopped=1
     done
     (( stopped )) || return 0
-    sleep 1
+    # A server with GiB of state mapped has real shutdown work to do: free the
+    # context and tear the HIP context down. Killing it after one second makes
+    # the exit a signal death (137), which the supervisor that started it reads
+    # as a crash and answers by reloading the model beside this start. Wait
+    # for the exit the signal asked for before reaching for SIGKILL.
+    local timeout="${LLM_STOP_TIMEOUT_SECONDS:-30}" waited=0 alive
+    while (( waited < timeout )); do
+        alive=0
+        for pid in $pids; do
+            pname=$(ps -p "$pid" -o comm= 2>/dev/null || true)
+            [[ "$pname" == "$comm" ]] && alive=1
+        done
+        (( alive )) || break
+        sleep 1
+        waited=$(( waited + 1 ))
+    done
     for pid in $pids; do
         pname=$(ps -p "$pid" -o comm= 2>/dev/null || true)
         [[ "$pname" == "$comm" ]] || continue

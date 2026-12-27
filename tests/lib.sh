@@ -182,6 +182,37 @@ if [[ -x "$S/gufo-stale" ]]; then
     kill -KILL "$spid" 2>/dev/null; wait "$spid" 2>/dev/null
 fi
 
+# A server with GiB of state mapped needs longer than a second to release it.
+# The SIGKILL that used to follow the one-second sleep made the exit 137, which
+# the supervisor that owned the server read as a crash and answered by loading
+# the model again beside the replacement start.
+cp "$(command -v python3)" "$S/gufo-slow" 2>/dev/null || cp /bin/sleep "$S/gufo-slow" 2>/dev/null || true
+if [[ -x "$S/gufo-slow" ]]; then
+    "$S/gufo-slow" -c '
+import signal, socket, sys, time
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", 18214)); s.listen(1)
+def done(*_):
+    time.sleep(2)
+    open(sys.argv[1], "w").write("graceful\n")
+    raise SystemExit(0)
+signal.signal(signal.SIGTERM, done)
+time.sleep(120)
+' "$S/slow-exit" & spid=$!
+    sleep 1
+    if llm_pids_on_port 18214 | grep -q .; then
+        rm -f "$S/slow-exit"
+        llm_stop_on_port 18214 gufo-slow >/dev/null 2>&1
+        [[ -s "$S/slow-exit" ]] \
+            && ok "a stale server that takes a moment is allowed to exit" \
+            || bad "stale stop SIGKILLed a server before its graceful exit"
+        eq "the slow stale server did exit" "$(llm_pids_on_port 18214 | wc -l)" "0"
+    else
+        ok "slow stale port bind unavailable, grace path not exercised"
+    fi
+    kill -KILL "$spid" 2>/dev/null; wait "$spid" 2>/dev/null
+fi
+
 # ------------------------------------------------------------------ env ----
 # shellcheck source=lib/env.sh
 source "$LLM_ROOT/lib/env.sh"
