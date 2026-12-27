@@ -181,6 +181,15 @@ detect_boot_method() {
 # amd-smi method (runtime, no reboot on ROCm 7.2+)
 # =============================================================================
 
+# amd-smi's confirmation flag. amd-smi 27.x removed --no-prompt from set and
+# reset, and passing it there is a hard error; older builds prompt without it.
+amd_smi_confirm_flag() {
+    local amd_smi_path="$1" subcommand="$2"
+    if "$amd_smi_path" "$subcommand" -h 2>&1 | grep -q -- '--no-prompt'; then
+        echo "--no-prompt"
+    fi
+}
+
 try_amd_smi() {
     local amd_smi_path="$PROJECT_ROOT/deps/bin/amd-smi"
     if [[ ! -x "$amd_smi_path" ]]; then
@@ -196,7 +205,9 @@ try_amd_smi() {
     fi
 
     log_info "Setting GTT to ${GTT_SIZE_GB}GB using amd-smi..."
-    if "$amd_smi_path" set -G "$GTT_SIZE_GB" --no-prompt 2>&1; then
+    local confirm
+    confirm=$(amd_smi_confirm_flag "$amd_smi_path" set)
+    if "$amd_smi_path" set -G "$GTT_SIZE_GB" ${confirm:+"$confirm"} 2>&1; then
         log_ok "GTT hint set to ${GTT_SIZE_GB}GB via amd-smi"
         return 0
     else
@@ -224,7 +235,9 @@ reset_amd_smi() {
     fi
 
     log_info "Resetting GTT to system default using amd-smi..."
-    if "$amd_smi_path" reset --gtt --no-prompt 2>&1; then
+    local confirm
+    confirm=$(amd_smi_confirm_flag "$amd_smi_path" reset)
+    if "$amd_smi_path" reset --gtt ${confirm:+"$confirm"} 2>&1; then
         log_ok "GTT reset to system default via amd-smi"
         return 0
     else

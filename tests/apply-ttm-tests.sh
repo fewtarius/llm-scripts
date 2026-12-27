@@ -273,6 +273,21 @@ else
 fi
 
 # -----------------------------------------------------------------------------
+# amd-smi confirmation flag
+# -----------------------------------------------------------------------------
+fake_old=$(new_tmp)
+printf '#!/bin/bash\necho "usage: amd-smi set [-h] [--no-prompt]"\n' > "$fake_old"
+chmod +x "$fake_old"
+assert_eq "$(amd_smi_confirm_flag "$fake_old" set)" "--no-prompt" \
+    "confirm flag is passed when amd-smi accepts --no-prompt"
+
+fake_new=$(new_tmp)
+printf '#!/bin/bash\necho "usage: amd-smi set [-h] [--json]"\n' > "$fake_new"
+chmod +x "$fake_new"
+assert_eq "$(amd_smi_confirm_flag "$fake_new" set)" "" \
+    "confirm flag is dropped when amd-smi rejects --no-prompt"
+
+# -----------------------------------------------------------------------------
 echo ""
 if (( FAILURES > 0 )); then
     echo "${FAILURES} of ${CHECKS} checks failed"
